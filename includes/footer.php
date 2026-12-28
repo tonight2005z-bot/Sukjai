@@ -56,12 +56,19 @@ $chatIcon3d = chatIconUrl();
                     <div class="fw-bold small text-white text-truncate">
                         <?= $chatIsStaffOrAdmin ? 'ข้อความสอบถามจากผู้รับบริการ' : 'แชทติดต่อเจ้าหน้าที่โดยตรง' ?>
                     </div>
-                    <div class="opacity-75 text-truncate" style="font-size:0.72rem;color:#E2E8F0;">
+                    <div id="skChatHeaderSub" class="opacity-75 text-truncate" style="font-size:0.72rem;color:#E2E8F0;">
                         <?= $chatIsStaffOrAdmin ? 'ข้อความล่าสุดที่ส่งเข้ามา' : ($siteSettings['app_name'] ?? 'สุขใจใกล้บ้าน') . ' • ตอบกลับโดยเจ้าหน้าที่ศูนย์ฯ' ?>
                     </div>
                 </div>
             </div>
-            <button type="button" id="skChatCloseBtn" class="btn-close btn-close-white btn-sm flex-shrink-0" aria-label="ปิดหน้าต่างแชท"></button>
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <?php if (!$chatIsStaffOrAdmin): ?>
+                    <button type="button" id="skChatResetBtn" class="sk-chat-reset-btn" title="รีเซ็ต/ล้างข้อความในแชทนี้ทั้งหมด">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ต
+                    </button>
+                <?php endif; ?>
+                <button type="button" id="skChatCloseBtn" class="btn-close btn-close-white btn-sm flex-shrink-0" aria-label="ปิดหน้าต่างแชท"></button>
+            </div>
         </div>
 
         <?php if ($chatIsStaffOrAdmin): ?>
@@ -204,11 +211,33 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) {}
         }
 
-        async function loadVisitorMessages(markRead = false) {
+        let visitorEditingId = null;
+        let lastTypingSentAt = 0;
+        let typingStopTimer = null;
+        const defaultSubTitle = <?= json_encode(($siteSettings['app_name'] ?? 'สุขใจใกล้บ้าน') . ' • ตอบกลับโดยเจ้าหน้าที่ศูนย์ฯ') ?>;
+
+        async function sendVisitorTyping(isTyping) {
+            if (isStaff) return;
+            try {
+                await fetch(apiUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'typing',
+                        csrf_token: csrfToken,
+                        is_typing: isTyping ? 1 : 0
+                    })
+                });
+            } catch (e) {}
+        }
+
+        async function loadVisitorMessages(markRead = false, forceRender = false) {
             const msgBox = document.getElementById('skChatMessages');
             const guestFields = document.getElementById('skChatGuestFields');
             const guestName = document.getElementById('skChatGuestName');
             const guestPhone = document.getElementById('skChatGuestPhone');
+            const headerSub = document.getElementById('skChatHeaderSub');
             if (!msgBox) return;
             try {
                 const res = await fetch(`${apiUrl}?mode=my&mark_read=${markRead ? '1' : '0'}`, { credentials: 'same-origin' });
@@ -221,23 +250,129 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (guestPhone && !guestPhone.value) guestPhone.value = data.chat.sender_phone || '';
                     if (data.messages && data.messages.length > 0) {
                         guestFields.classList.add('d-none');
+                    } else {
+                        guestFields.classList.remove('d-none');
                     }
                 }
 
+                if (headerSub && !isStaff) {
+                    headerSub.textContent = data.staff_typing
+                        ? ((data.staff_typing_name || 'เจ้าหน้าที่') + ' กำลังพิมพ์...')
+                        : defaultSubTitle;
+                }
+
                 if (!isOpen()) return;
+                if (visitorEditingId !== null && !forceRender) {
+                    return;
+                }
+
                 const welcome = `<div class="sk-chat-msg sk-chat-msg-staff"><div class="sk-chat-sender text-navy"><i class="bi bi-hospital me-1 text-gold"></i>เจ้าหน้าที่ศูนย์ฟื้นฟูสุขภาพ</div><div class="sk-chat-text">สวัสดีครับ/ค่ะ ยินดีให้บริการสอบถามข้อมูลการจองคิว ตารางบริการ หรือคำแนะนำก่อนเข้ารับบริการ พิมพ์ข้อความส่งถึงเจ้าหน้าที่ได้เลยครับ/ค่ะ</div></div>`;
                 const items = (data.messages || []).map(m => {
                     const cls = m.sender_role === 'visitor' ? 'sk-chat-msg-visitor' : 'sk-chat-msg-staff';
                     const who = m.sender_role === 'staff'
                         ? `<div class="sk-chat-sender text-navy"><i class="bi bi-person-badge me-1 text-gold"></i>${escapeHtml(m.sender_display_name)}</div>`
                         : '';
-                    return `<div class="sk-chat-msg ${cls}">${who}<div class="sk-chat-text">${escapeHtml(m.message)}</div><div class="sk-chat-meta text-end">${escapeHtml(m.time_label)}</div></div>`;
+                    const editedTag = m.is_edited ? '<span>(แก้ไขแล้ว)</span>' : '';
+                    let actionsHtml = '';
+                    if (m.can_edit || m.can_delete) {
+                        actionsHtml = `<span class="sk-chat-msg-actions">`;
+                        if (m.can_edit) {
+                            actionsHtml += `<button type="button" class="sk-chat-act-btn js-v-edit-msg" data-id="${m.id}" title="แก้ไขข้อความ"><i class="bi bi-pencil"></i></button>`;
+                        }
+                        if (m.can_delete) {
+                            actionsHtml += `<button type="button" class="sk-chat-act-btn js-v-del-msg" data-id="${m.id}" title="ลบข้อความ"><i class="bi bi-trash3"></i></button>`;
+                        }
+                        actionsHtml += `</span>`;
+                    }
+
+                    if (visitorEditingId === m.id) {
+                        return `
+                            <div class="sk-chat-msg ${cls} sk-chat-inline-edit" data-msg-id="${m.id}">
+                                ${who}
+                                <textarea class="form-control form-control-sm mb-1 js-v-edit-input" rows="2" maxlength="1500">${escapeHtml(m.message)}</textarea>
+                                <div class="d-flex justify-content-end gap-1">
+                                    <button type="button" class="btn btn-sm btn-light py-0 px-2 js-v-edit-cancel" style="font-size:0.72rem;">ยกเลิก</button>
+                                    <button type="button" class="btn btn-sm btn-sk py-0 px-2 js-v-edit-save" data-id="${m.id}" style="font-size:0.72rem;">บันทึก</button>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    return `<div class="sk-chat-msg ${cls}" data-msg-id="${m.id}" data-raw="${escapeHtml(m.message)}">${who}<div class="sk-chat-text">${escapeHtml(m.message)}</div><div class="sk-chat-meta">${editedTag}<span>${escapeHtml(m.time_label)}</span>${actionsHtml}</div></div>`;
                 }).join('');
+
+                const typingHtml = data.staff_typing
+                    ? `<div class="sk-typing-bubble"><span class="sk-typing-dots"><span></span><span></span><span></span></span><span>${escapeHtml(data.staff_typing_name || 'เจ้าหน้าที่')} กำลังพิมพ์...</span></div>`
+                    : '';
+
                 const atBottom = (msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight) < 40;
-                msgBox.innerHTML = welcome + items;
-                if (atBottom || markRead) {
+                msgBox.innerHTML = welcome + items + typingHtml;
+                if (atBottom || markRead || forceRender) {
                     msgBox.scrollTop = msgBox.scrollHeight;
                 }
+
+                // ผูกปุ่มแก้ไข/ลบข้อความ
+                msgBox.querySelectorAll('.js-v-edit-msg').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        visitorEditingId = Number(btn.dataset.id);
+                        loadVisitorMessages(false, true).then(() => {
+                            const inp = msgBox.querySelector('.js-v-edit-input');
+                            if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+                        });
+                    });
+                });
+                msgBox.querySelectorAll('.js-v-edit-cancel').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        visitorEditingId = null;
+                        loadVisitorMessages(false, true);
+                    });
+                });
+                msgBox.querySelectorAll('.js-v-edit-save').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const msgId = Number(btn.dataset.id);
+                        const box = btn.closest('.sk-chat-inline-edit');
+                        const val = (box?.querySelector('.js-v-edit-input')?.value || '').trim();
+                        if (!val) return;
+                        btn.disabled = true;
+                        try {
+                            const r = await fetch(apiUrl, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ action: 'edit_message', csrf_token: csrfToken, message_id: msgId, message: val })
+                            });
+                            const d = await r.json();
+                            if (d.ok) {
+                                visitorEditingId = null;
+                                await loadVisitorMessages(false, true);
+                            } else {
+                                alert(d.message || 'แก้ไขข้อความไม่สำเร็จ');
+                                btn.disabled = false;
+                            }
+                        } catch (e) { btn.disabled = false; }
+                    });
+                });
+                msgBox.querySelectorAll('.js-v-del-msg').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const msgId = Number(btn.dataset.id);
+                        if (!confirm('ต้องการลบข้อความนี้หรือไม่?')) return;
+                        try {
+                            const r = await fetch(apiUrl, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ action: 'delete_message', csrf_token: csrfToken, message_id: msgId })
+                            });
+                            const d = await r.json();
+                            if (d.ok) {
+                                if (visitorEditingId === msgId) visitorEditingId = null;
+                                await loadVisitorMessages(false, true);
+                            } else {
+                                alert(d.message || 'ลบข้อความไม่สำเร็จ');
+                            }
+                        } catch (e) {}
+                    });
+                });
             } catch (e) {}
         }
 
@@ -258,8 +393,56 @@ document.addEventListener('DOMContentLoaded', () => {
         launcher.addEventListener('click', () => toggleChat());
         closeBtn.addEventListener('click', () => toggleChat(false));
 
+        const resetBtn = document.getElementById('skChatResetBtn');
+        if (resetBtn) {
+            resetBtn.addEventListener('click', async () => {
+                if (!confirm('ต้องการรีเซ็ตและล้างข้อความทั้งหมดในแชทนี้หรือไม่?')) return;
+                resetBtn.disabled = true;
+                try {
+                    const res = await fetch(apiUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'reset_chat', csrf_token: csrfToken })
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        visitorEditingId = null;
+                        await loadVisitorMessages(true, true);
+                    } else {
+                        alert(data.message || 'รีเซ็ตข้อความไม่สำเร็จ');
+                    }
+                } catch (e) {}
+                finally {
+                    resetBtn.disabled = false;
+                }
+            });
+        }
+
         const form = document.getElementById('skChatForm');
         if (form) {
+            const chatInputEl = document.getElementById('skChatInput');
+            if (chatInputEl) {
+                chatInputEl.addEventListener('input', () => {
+                    const now = Date.now();
+                    if (chatInputEl.value.trim() !== '') {
+                        if (now - lastTypingSentAt > 1800) {
+                            lastTypingSentAt = now;
+                            sendVisitorTyping(true);
+                        }
+                        clearTimeout(typingStopTimer);
+                        typingStopTimer = setTimeout(() => sendVisitorTyping(false), 3200);
+                    } else {
+                        clearTimeout(typingStopTimer);
+                        sendVisitorTyping(false);
+                    }
+                });
+                chatInputEl.addEventListener('blur', () => {
+                    clearTimeout(typingStopTimer);
+                    sendVisitorTyping(false);
+                });
+            }
+
             form.addEventListener('submit', async (ev) => {
                 ev.preventDefault();
                 const inputEl = document.getElementById('skChatInput');
@@ -284,6 +467,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
+                clearTimeout(typingStopTimer);
+                lastTypingSentAt = 0;
                 sendBtn.disabled = true;
                 try {
                     const res = await fetch(apiUrl, {
@@ -304,7 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         errEl.classList.remove('d-none');
                     } else {
                         inputEl.value = '';
-                        await loadVisitorMessages(true);
+                        await loadVisitorMessages(true, true);
                     }
                 } catch (e) {
                     errEl.textContent = 'ไม่สามารถเชื่อมต่อระบบแชทได้ กรุณาลองใหม่';
@@ -316,13 +501,21 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        // Initial check & background polling
+        // Initial check & adaptive real-time polling (2s while open, 6s in background)
         if (isStaff) {
             loadStaffPreview();
-            setInterval(loadStaffPreview, 6000);
+            setInterval(loadStaffPreview, 5000);
         } else {
             loadVisitorMessages(false);
-            setInterval(() => loadVisitorMessages(isOpen()), 6000);
+            let tick = 0;
+            setInterval(() => {
+                tick++;
+                if (isOpen()) {
+                    loadVisitorMessages(true);
+                } else if (tick % 3 === 0) {
+                    loadVisitorMessages(false);
+                }
+            }, 2000);
         }
     }
 
