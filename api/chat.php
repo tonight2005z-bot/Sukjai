@@ -17,6 +17,39 @@ function jsonOut(array $data, int $status = 200): void
     exit;
 }
 
+function isTypingActive(?string $typingAt, int $ttlSeconds = 6): bool
+{
+    if (!$typingAt) {
+        return false;
+    }
+    $ts = strtotime($typingAt);
+    if ($ts === false) {
+        return false;
+    }
+    return (time() - $ts) <= $ttlSeconds;
+}
+
+function formatChatMessages(array $rows, bool $isStaffOrAdmin): array
+{
+    $out = [];
+    foreach ($rows as $row) {
+        $role = (string)($row['sender_role'] ?? 'visitor');
+        $out[] = [
+            'id' => (int)$row['id'],
+            'sender_role' => $role,
+            'sender_display_name' => (string)$row['sender_display_name'],
+            'message' => (string)$row['message'],
+            'is_edited' => !empty($row['edited_at']),
+            'edited_at' => $row['edited_at'] ?? null,
+            'time_label' => (string)$row['time_label'],
+            'created_at' => (string)$row['created_at'],
+            'can_edit' => $isStaffOrAdmin ? ($role === 'staff') : ($role === 'visitor'),
+            'can_delete' => $isStaffOrAdmin ? true : ($role === 'visitor'),
+        ];
+    }
+    return $out;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $mode = (string)($_GET['mode'] ?? 'my');
 
@@ -28,6 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'chat' => null,
                 'messages' => [],
                 'unread_count' => 0,
+                'staff_typing' => false,
+                'staff_typing_name' => '',
             ]);
         }
 
@@ -37,13 +72,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $mStmt = $pdo->prepare('
-            SELECT id, sender_role, sender_display_name, message, DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
+            SELECT id, sender_role, sender_display_name, message, edited_at,
+                   DATE_FORMAT(created_at, "%d/%m %H:%i") AS time_label, created_at
             FROM support_messages
             WHERE chat_id = ?
             ORDER BY id ASC
             LIMIT 120
         ');
         $mStmt->execute([(int)$chat['id']]);
+        $staffTyping = isTypingActive($chat['staff_typing_at'] ?? null);
 
         jsonOut([
             'ok' => true,
@@ -54,8 +91,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'status' => $chat['status'],
                 'unread_by_user' => (int)$chat['unread_by_user'],
             ],
-            'messages' => $mStmt->fetchAll(),
+            'messages' => formatChatMessages($mStmt->fetchAll(), false),
             'unread_count' => (int)$chat['unread_by_user'],
+            'staff_typing' => $staffTyping,
+            'staff_typing_name' => $staffTyping ? (string)($chat['staff_typing_name'] ?? 'เจ้าหน้าที่ศูนย์ฯ') : '',
         ]);
     }
 
@@ -97,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $r['id'] = (int)$r['id'];
             $r['user_id'] = $r['user_id'] ? (int)$r['user_id'] : null;
             $r['unread_by_staff'] = (int)$r['unread_by_staff'];
+            $r['visitor_typing'] = isTypingActive($r['visitor_typing_at'] ?? null);
             $r['last_time_label'] = date('d/m H:i', strtotime((string)$r['last_message_at']));
         }
         unset($r);
@@ -137,7 +177,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $mStmt = $pdo->prepare('
-            SELECT id, sender_role, sender_display_name, message, DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
+            SELECT id, sender_role, sender_display_name, message, edited_at,
+                   DATE_FORMAT(created_at, "%d/%m %H:%i") AS time_label, created_at
             FROM support_messages
             WHERE chat_id = ?
             ORDER BY id ASC
@@ -156,7 +197,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'status' => $chat['status'],
                 'unread_by_staff' => (int)$chat['unread_by_staff'],
             ],
-            'messages' => $mStmt->fetchAll(),
+            'messages' => formatChatMessages($mStmt->fetchAll(), true),
+            'visitor_typing' => isTypingActive($chat['visitor_typing_at'] ?? null),
             'total_unread' => unreadStaffChatCount($pdo),
         ]);
     }
@@ -208,8 +250,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$chat) {
             $insChat = $pdo->prepare('
-                INSERT INTO support_chats (user_id, visitor_key, sender_name, sender_phone, status, unread_by_staff, unread_by_user, last_message_at)
-                VALUES (?, ?, ?, ?, \'open\', 1, 0, NOW())
+                INSERT INTO support_chats (user_id, visitor_key, sender_name, sender_phone, status, unread_by_staff, unread_by_user, visitor_typing_at, last_message_at)
+                VALUES (?, ?, ?, ?, "open", 1, 0, NULL, NOW())
             ');
             $insChat->execute([$userId, $visitorKey, $senderName, $senderPhone]);
             $chatId = (int)$pdo->lastInsertId();
@@ -220,9 +262,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 SET user_id = COALESCE(user_id, ?),
                     sender_name = ?,
                     sender_phone = COALESCE(?, sender_phone),
-                    status = \'open\',
+                    status = "open",
                     unread_by_staff = unread_by_staff + 1,
                     unread_by_user = 0,
+                    visitor_typing_at = NULL,
                     last_message_at = NOW()
                 WHERE id = ?
             ')->execute([$userId, $senderName, $senderPhone, $chatId]);
@@ -230,7 +273,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->prepare('
             INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message)
-            VALUES (?, \'visitor\', NULL, ?, ?)
+            VALUES (?, "visitor", NULL, ?, ?)
         ')->execute([$chatId, $senderName, $message]);
 
         jsonOut([
@@ -264,14 +307,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $staffName = (string)$user['full_name'];
         $pdo->prepare('
             INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message)
-            VALUES (?, \'staff\', ?, ?, ?)
+            VALUES (?, "staff", ?, ?, ?)
         ')->execute([$chatId, (int)$user['id'], $staffName, $message]);
 
         $pdo->prepare('
             UPDATE support_chats
-            SET status = \'open\',
+            SET status = "open",
                 unread_by_staff = 0,
                 unread_by_user = unread_by_user + 1,
+                staff_typing_at = NULL,
+                staff_typing_name = NULL,
                 last_message_at = NOW()
             WHERE id = ?
         ')->execute([$chatId]);
@@ -289,6 +334,146 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         jsonOut([
             'ok' => true,
             'total_unread' => unreadStaffChatCount($pdo),
+        ]);
+    }
+
+    if ($action === 'typing') {
+        $isTyping = !empty($payload['is_typing']) && $payload['is_typing'] !== '0' && $payload['is_typing'] !== 'false';
+        if ($isStaffOrAdmin && !empty($payload['chat_id'])) {
+            $chatId = (int)$payload['chat_id'];
+            if ($chatId > 0) {
+                $staffName = (string)$user['full_name'];
+                $pdo->prepare('
+                    UPDATE support_chats
+                    SET staff_typing_at = ?, staff_typing_name = ?
+                    WHERE id = ?
+                ')->execute([
+                    $isTyping ? date('Y-m-d H:i:s') : null,
+                    $isTyping ? $staffName : null,
+                    $chatId,
+                ]);
+            }
+            jsonOut(['ok' => true]);
+        }
+
+        $chat = findVisitorSupportChat($pdo, $user);
+        if ($chat) {
+            $pdo->prepare('UPDATE support_chats SET visitor_typing_at = ? WHERE id = ?')
+                ->execute([$isTyping ? date('Y-m-d H:i:s') : null, (int)$chat['id']]);
+        }
+        jsonOut(['ok' => true]);
+    }
+
+    if ($action === 'edit_message') {
+        $msgId = (int)($payload['message_id'] ?? 0);
+        $newMsg = trim((string)($payload['message'] ?? ''));
+        if ($msgId <= 0 || $newMsg === '') {
+            jsonOut(['ok' => false, 'message' => 'กรุณาระบุข้อความที่ต้องการแก้ไข'], 422);
+        }
+        if (mb_strlen($newMsg, 'UTF-8') > 1500) {
+            $newMsg = mb_substr($newMsg, 0, 1500, 'UTF-8');
+        }
+
+        $mStmt = $pdo->prepare('SELECT * FROM support_messages WHERE id = ? LIMIT 1');
+        $mStmt->execute([$msgId]);
+        $msgRow = $mStmt->fetch();
+        if (!$msgRow) {
+            jsonOut(['ok' => false, 'message' => 'ไม่พบข้อความที่ต้องการแก้ไข'], 404);
+        }
+
+        if ($isStaffOrAdmin) {
+            if ($msgRow['sender_role'] !== 'staff') {
+                jsonOut(['ok' => false, 'message' => 'ไม่สามารถแก้ไขข้อความของผู้รับบริการได้'], 403);
+            }
+        } else {
+            $chat = findVisitorSupportChat($pdo, $user);
+            if (!$chat || (int)$msgRow['chat_id'] !== (int)$chat['id'] || $msgRow['sender_role'] !== 'visitor') {
+                jsonOut(['ok' => false, 'message' => 'คุณไม่มีสิทธิ์แก้ไขข้อความนี้'], 403);
+            }
+        }
+
+        $pdo->prepare('UPDATE support_messages SET message = ?, edited_at = NOW() WHERE id = ?')
+            ->execute([$newMsg, $msgId]);
+
+        jsonOut([
+            'ok' => true,
+            'message_id' => $msgId,
+            'message' => $newMsg,
+        ]);
+    }
+
+    if ($action === 'delete_message') {
+        $msgId = (int)($payload['message_id'] ?? 0);
+        if ($msgId <= 0) {
+            jsonOut(['ok' => false, 'message' => 'ไม่พบรหัสข้อความ'], 400);
+        }
+
+        $mStmt = $pdo->prepare('SELECT * FROM support_messages WHERE id = ? LIMIT 1');
+        $mStmt->execute([$msgId]);
+        $msgRow = $mStmt->fetch();
+        if (!$msgRow) {
+            jsonOut(['ok' => false, 'message' => 'ไม่พบข้อความที่ต้องการลบ'], 404);
+        }
+
+        $chatId = (int)$msgRow['chat_id'];
+        if (!$isStaffOrAdmin) {
+            $chat = findVisitorSupportChat($pdo, $user);
+            if (!$chat || $chatId !== (int)$chat['id'] || $msgRow['sender_role'] !== 'visitor') {
+                jsonOut(['ok' => false, 'message' => 'คุณไม่มีสิทธิ์ลบข้อความนี้'], 403);
+            }
+        }
+
+        $pdo->prepare('DELETE FROM support_messages WHERE id = ?')->execute([$msgId]);
+
+        // อัปเดตสถานะอ่าน/เวลาข้อความล่าสุดให้สอดคล้องกับข้อความที่เหลือ
+        $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM support_messages WHERE chat_id = ?');
+        $cntStmt->execute([$chatId]);
+        if ((int)$cntStmt->fetchColumn() === 0) {
+            $pdo->prepare('UPDATE support_chats SET unread_by_staff = 0, unread_by_user = 0 WHERE id = ?')->execute([$chatId]);
+        } elseif ($msgRow['sender_role'] === 'visitor') {
+            $pdo->prepare('UPDATE support_chats SET unread_by_staff = GREATEST(0, unread_by_staff - 1) WHERE id = ?')->execute([$chatId]);
+        } else {
+            $pdo->prepare('UPDATE support_chats SET unread_by_user = GREATEST(0, unread_by_user - 1) WHERE id = ?')->execute([$chatId]);
+        }
+
+        jsonOut([
+            'ok' => true,
+            'deleted_id' => $msgId,
+            'total_unread' => $isStaffOrAdmin ? unreadStaffChatCount($pdo) : 0,
+        ]);
+    }
+
+    if ($action === 'reset_chat') {
+        $targetChatId = 0;
+        if ($isStaffOrAdmin) {
+            $targetChatId = (int)($payload['chat_id'] ?? 0);
+            if ($targetChatId <= 0) {
+                jsonOut(['ok' => false, 'message' => 'กรุณาระบุบทสนทนาที่ต้องการรีเซ็ต'], 400);
+            }
+        } else {
+            $chat = findVisitorSupportChat($pdo, $user);
+            if (!$chat) {
+                jsonOut(['ok' => true, 'message' => 'รีเซ็ตข้อความแชทเรียบร้อยแล้ว']);
+            }
+            $targetChatId = (int)$chat['id'];
+        }
+
+        $pdo->prepare('DELETE FROM support_messages WHERE chat_id = ?')->execute([$targetChatId]);
+        $pdo->prepare('
+            UPDATE support_chats
+            SET unread_by_staff = 0,
+                unread_by_user = 0,
+                visitor_typing_at = NULL,
+                staff_typing_at = NULL,
+                staff_typing_name = NULL
+            WHERE id = ?
+        ')->execute([$targetChatId]);
+
+        jsonOut([
+            'ok' => true,
+            'chat_id' => $targetChatId,
+            'total_unread' => $isStaffOrAdmin ? unreadStaffChatCount($pdo) : 0,
+            'message' => 'รีเซ็ตข้อความในแชทเรียบร้อยแล้ว',
         ]);
     }
 
