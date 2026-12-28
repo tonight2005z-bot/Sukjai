@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         $mStmt = $pdo->prepare('
             SELECT id, sender_role, sender_display_name, message, edited_at,
-                   DATE_FORMAT(created_at, "%d/%m %H:%i") AS time_label, created_at
+                   DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
             FROM support_messages
             WHERE chat_id = ?
             ORDER BY id ASC
@@ -178,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         $mStmt = $pdo->prepare('
             SELECT id, sender_role, sender_display_name, message, edited_at,
-                   DATE_FORMAT(created_at, "%d/%m %H:%i") AS time_label, created_at
+                   DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
             FROM support_messages
             WHERE chat_id = ?
             ORDER BY id ASC
