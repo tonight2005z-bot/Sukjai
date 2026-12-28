@@ -6,17 +6,23 @@ $isFullBleedPage = true;
 require_once __DIR__ . '/includes/header.php';
 ensureServiceImageColumn($pdo);
 
-$services = $pdo->query('SELECT * FROM services WHERE is_active = 1 ORDER BY FIELD(category, "ห้องเครื่องออกกำลังกาย", "ห้องกายภาพบำบัด", "ตู้อบสมุนไพร"), id ASC')->fetchAll();
+$services = $pdo->query("
+    SELECT * FROM services
+    WHERE is_active = 1
+    ORDER BY FIELD(category,
+        'ห้องเครื่องออกกำลังกาย',
+        'ห้องกายภาพบำบัด',
+        'ตู้อบสมุนไพร'
+    ), id ASC
+")->fetchAll();
 
 // สรุปคิววันนี้
 $today = date('Y-m-d');
 $todayDay = (int)date('N');
-$todayCapStmt = $pdo->prepare('
-    SELECT COALESCE(SUM(ss.max_capacity), 0) AS total_cap
-    FROM service_schedules ss
-    JOIN services s ON s.id = ss.service_id
-    WHERE ss.day_of_week = ? AND ss.is_active = 1 AND s.is_active = 1
-');
+$todayBookedStmt = $pdo->prepare("
+    SELECT COUNT(*) FROM bookings
+    WHERE booking_date = ? AND status <> 'cancelled'
+");
 $todayCapStmt->execute([$todayDay]);
 $todayCap = (int)$todayCapStmt->fetchColumn();
 
