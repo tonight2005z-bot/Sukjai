@@ -19,16 +19,28 @@ $services = $pdo->query("
 // สรุปคิววันนี้
 $today = date('Y-m-d');
 $todayDay = (int)date('N');
-$todayBookedStmt = $pdo->prepare("
-    SELECT COUNT(*) FROM bookings
-    WHERE booking_date = ? AND status <> 'cancelled'
+
+// คำนวณจำนวนคิวที่รองรับต่อวัน
+$todayCapStmt = $pdo->prepare("
+    SELECT COALESCE(SUM(ss.max_capacity), 0) AS total_cap
+    FROM service_schedules ss
+    JOIN services s ON s.id = ss.service_id
+    WHERE ss.day_of_week = ?
+    AND ss.is_active = 1
+    AND s.is_active = 1
 ");
 $todayCapStmt->execute([$todayDay]);
 $todayCap = (int)$todayCapStmt->fetchColumn();
 
-$todayBookedStmt = $pdo->prepare('SELECT COUNT(*) FROM bookings WHERE booking_date = ? AND status <> "cancelled"');
+// คำนวณจำนวนคิวที่จองแล้ว
+$todayBookedStmt = $pdo->prepare("
+    SELECT COUNT(*) FROM bookings
+    WHERE booking_date = ? AND status <> 'cancelled'
+");
 $todayBookedStmt->execute([$today]);
 $todayBooked = (int)$todayBookedStmt->fetchColumn();
+
+// คำนวณจำนวนคิวที่เหลือ
 $todayRemaining = max(0, $todayCap - $todayBooked);
 
 $grouped = [];
