@@ -66,12 +66,12 @@ if ($unreadUpdateInfo['count'] > 0 && $user['role'] === 'user') {
         UPDATE notifications
         SET is_read = 1
         WHERE user_id = ?
-          AND channel = "web"
+          AND channel = \'web\'
           AND is_read = 0
           AND booking_id IS NOT NULL
           AND (
-              title LIKE "อัปเดตสถานะคิว%"
-              OR title LIKE "ผลการคัดกรองสุขภาพ%"
+              title LIKE \'อัปเดตสถานะคิว%\'
+              OR title LIKE \'ผลการคัดกรองสุขภาพ%\'
           )
     ')->execute([(int)$user['id']]);
 }
