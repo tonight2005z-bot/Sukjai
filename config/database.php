@@ -1,11 +1,11 @@
 <?php
 declare(strict_types=1);
 
-define('DB_HOST', getenv('DB_HOST') ?: 'db.fr-roub1.bengt.wasmernet.com');
-define('DB_PORT', getenv('DB_PORT') ?: '20184');
-define('DB_NAME', getenv('DB_NAME') ?: 'db_f435951a');
-define('DB_USER', getenv('DB_USERNAME') ?: 'user_20d0adc0');
-define('DB_PASS', getenv('DB_PASSWORD') ?: 'pw_4mhwtOJGSSwn0G0DeQE20ubXHjofOrvK');
+define('DB_HOST', getenv('DB_HOST'));
+define('DB_PORT', getenv('DB_PORT'));
+define('DB_NAME', getenv('DB_NAME'));
+define('DB_USER', getenv('DB_USERNAME'));
+define('DB_PASS', getenv('DB_PASSWORD'));
 
 function getPDO(): PDO
 {
