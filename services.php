@@ -19,12 +19,14 @@ foreach ($schedStmt->fetchAll() as $row) {
 }
 
 // คำนวณจำนวนคิวที่จองแล้วตามรอบสำหรับวันที่เลือก
-$bookedStmt = $pdo->prepare('
+$bookedStmt = $pdo->prepare("
     SELECT schedule_id, COUNT(*) AS cnt
     FROM bookings
-    WHERE booking_date = ? AND status <> "cancelled" AND schedule_id IS NOT NULL
+    WHERE booking_date = ?
+    AND status <> 'cancelled'
+    AND schedule_id IS NOT NULL
     GROUP BY schedule_id
-');
+");
 $bookedStmt->execute([$checkDate]);
 $bookedMap = [];
 foreach ($bookedStmt->fetchAll() as $b) {
@@ -32,20 +34,28 @@ foreach ($bookedStmt->fetchAll() as $b) {
 }
 
 // คำนวณยอดจองรายวันแยกตาม service และ daily_group
-$dailyByServiceStmt = $pdo->prepare('SELECT service_id, COUNT(*) AS cnt FROM bookings WHERE booking_date = ? AND status <> "cancelled" GROUP BY service_id');
+$dailyByServiceStmt = $pdo->prepare("
+    SELECT service_id, COUNT(*) AS cnt
+    FROM bookings
+    WHERE booking_date = ?
+    AND status <> 'cancelled'
+    GROUP BY service_id
+");
 $dailyByServiceStmt->execute([$checkDate]);
 $dailyBookedByService = [];
 foreach ($dailyByServiceStmt->fetchAll() as $db) {
     $dailyBookedByService[(int)$db['service_id']] = (int)$db['cnt'];
 }
 
-$dailyByGroupStmt = $pdo->prepare('
+$dailyByGroupStmt = $pdo->prepare("
     SELECT s.daily_group, COUNT(*) AS cnt
     FROM bookings b
     JOIN services s ON s.id = b.service_id
-    WHERE b.booking_date = ? AND b.status <> "cancelled" AND s.daily_group IS NOT NULL
+    WHERE b.booking_date = ?
+    AND b.status <> 'cancelled'
+    AND s.daily_group IS NOT NULL
     GROUP BY s.daily_group
-');
+");
 $dailyByGroupStmt->execute([$checkDate]);
 $dailyBookedByGroup = [];
 foreach ($dailyByGroupStmt->fetchAll() as $dg) {
