@@ -300,12 +300,12 @@ function getUnreadBookingUpdateAlerts(PDO $pdo, int $userId): array
             SELECT id, booking_id, title, message, created_at
             FROM notifications
             WHERE user_id = ?
-              AND channel = \'web\'
+              AND channel = "web"
               AND is_read = 0
               AND booking_id IS NOT NULL
               AND (
-                  title LIKE \'อัปเดตสถานะคิว%\'
-                  OR title LIKE \'ผลการคัดกรองสุขภาพ%\'
+                  title LIKE "อัปเดตสถานะคิว%"
+                  OR title LIKE "ผลการคัดกรองสุขภาพ%"
               )
             ORDER BY id DESC
             LIMIT 20
@@ -708,10 +708,10 @@ function autoCancelNoShowBookings(PDO $pdo): int
 
         $upd = $pdo->prepare('
             UPDATE bookings
-            SET status = \'cancelled\',
+            SET status = "cancelled",
                 cancel_reason = ?,
                 cancelled_at = ?
-            WHERE id = ? AND status IN (\'confirmed\', \'waiting\')
+            WHERE id = ? AND status IN ("confirmed", "waiting")
         ');
 
         foreach ($rows as $row) {
@@ -798,7 +798,7 @@ function getStaffClearedAutoCancelTs(PDO $pdo, int $staffId): int
 {
     ensureStaffSeenTable($pdo);
     try {
-        $stmt = $pdo->prepare('SELECT last_seen_id FROM staff_seen_markers WHERE staff_id = ? AND section_key = \'auto_cancelled_ts\' LIMIT 1');
+        $stmt = $pdo->prepare('SELECT last_seen_id FROM staff_seen_markers WHERE staff_id = ? AND section_key = "auto_cancelled_ts" LIMIT 1');
         $stmt->execute([$staffId]);
         $val = $stmt->fetchColumn();
         return $val !== false ? (int)$val : 0;
@@ -814,14 +814,14 @@ function clearStaffAutoCancelAlert(PDO $pdo, int $staffId): void
     try {
         $pdo->prepare('
             INSERT INTO staff_seen_markers (staff_id, section_key, last_seen_id)
-            VALUES (?, \'auto_cancelled_ts\', ?)
+            VALUES (?, "auto_cancelled_ts", ?)
             ON DUPLICATE KEY UPDATE last_seen_id = GREATEST(last_seen_id, VALUES(last_seen_id))
         ')->execute([$staffId, $nowTs]);
 
         $pdo->prepare('
             UPDATE notifications
             SET is_read = 1
-            WHERE user_id = ? AND channel = \'web\' AND is_read = 0 AND title LIKE \'ยกเลิกคิวอัตโนมัติ%\'
+            WHERE user_id = ? AND channel = "web" AND is_read = 0 AND title LIKE "ยกเลิกคิวอัตโนมัติ%"
         ')->execute([$staffId]);
     } catch (Throwable $e) {
         // คงการทำงานต่อ
@@ -974,6 +974,9 @@ function ensureSupportChatTables(PDO $pdo): void
               `status` ENUM('open', 'closed') NOT NULL DEFAULT 'open',
               `unread_by_staff` INT UNSIGNED NOT NULL DEFAULT 0,
               `unread_by_user` INT UNSIGNED NOT NULL DEFAULT 0,
+              `visitor_typing_at` DATETIME DEFAULT NULL,
+              `staff_typing_at` DATETIME DEFAULT NULL,
+              `staff_typing_name` VARCHAR(150) DEFAULT NULL,
               `last_message_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
               `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
@@ -990,12 +993,27 @@ function ensureSupportChatTables(PDO $pdo): void
               `staff_user_id` INT UNSIGNED DEFAULT NULL,
               `sender_display_name` VARCHAR(150) NOT NULL,
               `message` TEXT NOT NULL,
+              `edited_at` DATETIME DEFAULT NULL,
               `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
               INDEX `idx_msg_chat_created` (`chat_id`, `created_at`),
               CONSTRAINT `fk_support_msg_chat` FOREIGN KEY (`chat_id`) REFERENCES `support_chats` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
+
+        $chatExtraCols = [
+            'visitor_typing_at' => "ALTER TABLE `support_chats` ADD COLUMN `visitor_typing_at` DATETIME DEFAULT NULL AFTER `unread_by_user`",
+            'staff_typing_at' => "ALTER TABLE `support_chats` ADD COLUMN `staff_typing_at` DATETIME DEFAULT NULL AFTER `visitor_typing_at`",
+            'staff_typing_name' => "ALTER TABLE `support_chats` ADD COLUMN `staff_typing_name` VARCHAR(150) DEFAULT NULL AFTER `staff_typing_at`",
+        ];
+        foreach ($chatExtraCols as $cName => $cSql) {
+            if (!$pdo->query("SHOW COLUMNS FROM `support_chats` LIKE '{$cName}'")->fetch()) {
+                $pdo->exec($cSql);
+            }
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `support_messages` LIKE 'edited_at'")->fetch()) {
+            $pdo->exec("ALTER TABLE `support_messages` ADD COLUMN `edited_at` DATETIME DEFAULT NULL AFTER `message`");
+        }
     } catch (Throwable $e) {
         // ข้ามหากไม่สามารถสร้างตารางได้
     }
@@ -1201,10 +1219,10 @@ function getSectionMaxId(PDO $pdo, string $sectionKey): int
 {
     try {
         if ($sectionKey === 'bookings') {
-            return (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM bookings WHERE status <> \'cancelled\'')->fetchColumn();
+            return (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM bookings WHERE status <> "cancelled"')->fetchColumn();
         }
         if ($sectionKey === 'patients' || $sectionKey === 'admin_users') {
-            return (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM users WHERE role = \'user\'')->fetchColumn();
+            return (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM users WHERE role = "user"')->fetchColumn();
         }
     } catch (Throwable $e) {
         return 0;
@@ -1281,15 +1299,15 @@ function getStaffIncomingAlerts(PDO $pdo, int $staffId, string $role): array
         $alerts['last_seen_patients'] = $seenPatients;
         $alerts['last_seen_admin_users'] = $seenAdminUsers;
 
-        $nbStmt = $pdo->prepare('SELECT COUNT(*) FROM bookings WHERE id > ? AND status <> \'cancelled\' AND user_id <> ?');
+        $nbStmt = $pdo->prepare('SELECT COUNT(*) FROM bookings WHERE id > ? AND status <> "cancelled" AND user_id <> ?');
         $nbStmt->execute([$seenBookings, $staffId]);
         $alerts['new_bookings'] = (int)$nbStmt->fetchColumn();
 
-        $npStmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = \'user\' AND id > ?');
+        $npStmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = "user" AND id > ?');
         $npStmt->execute([$seenPatients]);
         $alerts['new_patients'] = (int)$npStmt->fetchColumn();
 
-        $nuStmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = \'user\' AND id > ?');
+        $nuStmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = "user" AND id > ?');
         $nuStmt->execute([$seenAdminUsers]);
         $alerts['new_admin_users'] = (int)$nuStmt->fetchColumn();
 
@@ -1299,7 +1317,7 @@ function getStaffIncomingAlerts(PDO $pdo, int $staffId, string $role): array
             FROM bookings b
             JOIN services s ON s.id = b.service_id
             LEFT JOIN health_screenings hs ON hs.booking_id = b.id
-            WHERE b.status IN (\'confirmed\', \'waiting\')
+            WHERE b.status IN ("confirmed", "waiting")
               AND b.booking_date >= ?
               AND s.requires_screening = 1
               AND hs.screened_by_staff_id IS NULL
@@ -1314,7 +1332,7 @@ function getStaffIncomingAlerts(PDO $pdo, int $staffId, string $role): array
             FROM bookings b
             JOIN services s ON s.id = b.service_id
             JOIN users u ON u.id = b.user_id
-            WHERE b.id > ? AND b.status <> \'cancelled\' AND b.user_id <> ?
+            WHERE b.id > ? AND b.status <> "cancelled" AND b.user_id <> ?
             ORDER BY b.id DESC
             LIMIT 5
         ');
@@ -1335,7 +1353,7 @@ function getStaffIncomingAlerts(PDO $pdo, int $staffId, string $role): array
         $npItemsStmt = $pdo->prepare('
             SELECT id, full_name, phone
             FROM users
-            WHERE role = \'user\' AND id > ?
+            WHERE role = "user" AND id > ?
             ORDER BY id DESC
             LIMIT 5
         ');
