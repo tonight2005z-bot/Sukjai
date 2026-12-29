@@ -32,7 +32,8 @@ if ($user) {
 }
 $currentScript = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
 $flash = getFlash();
-$hasCustomLogo = !empty($siteSettings['logo_path']) && is_file(__DIR__ . '/../' . ltrim($siteSettings['logo_path'], '/'));
+$customLogoUrl = siteLogoUrl($pdo, $siteSettings['logo_path'] ?? null);
+$hasCustomLogo = $customLogoUrl !== null;
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -71,7 +72,7 @@ $hasCustomLogo = !empty($siteSettings['logo_path']) && is_file(__DIR__ . '/../' 
         <div class="d-flex align-items-center gap-2 me-auto me-lg-3">
             <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold me-0" href="<?= e(baseUrl('index.php')) ?>">
                 <?php if ($hasCustomLogo): ?>
-                    <img src="<?= e(baseUrl($siteSettings['logo_path'])) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="brand-logo-img">
+                    <img src="<?= e($customLogoUrl) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="brand-logo-img">
                 <?php else: ?>
                     <span class="bg-gold rounded-3 p-2 d-inline-flex align-items-center justify-content-center" style="width:40px;height:40px;">
                         <i class="bi bi-heart-pulse-fill fs-5 text-navy"></i>
