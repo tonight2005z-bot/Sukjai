@@ -580,7 +580,8 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
         '📅 วันที่นัด: ' . $dateThai,
         '⏰ เวลา: ' . $timeSlot,
         '📌 สถานะ: ' . $statusLabel,
-        'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์ https://sukjai-klaibaan.wasmer.app/index.php ',
+        'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+        'https://sukjai-klaibaan.wasmer.app/index.php',
     ]);
         case 'booking_cancelled':
             return implode("\n", [
@@ -592,6 +593,7 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
                 '⏰ เวลา: ' . $timeSlot,
                 '📌 สถานะ: ยกเลิกการจอง',
                 '🔄 สามารถดูรายละเอียดหรือทำรายการจองใหม่ได้ผ่านหน้าเว็บไซต์',
+                'https://sukjai-klaibaan.wasmer.app/index.php',
             ]);
 
         case 'reminder_1d':
@@ -617,6 +619,7 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
                 '⏰ เวลา: ' . $timeSlot,
                 '📌 สถานะล่าสุด: ' . $statusLabel,
                 'ℹ️ กรุณาเปิดดูรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+                'https://sukjai-klaibaan.wasmer.app/index.php',
             ]);
     }
 }
