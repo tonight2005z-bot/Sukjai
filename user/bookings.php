@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 $user = requireLogin();
 $pdo = getPDO();
+ensureServiceImageColumn($pdo);
 ensureScreeningColumns($pdo);
 
 // ยกเลิกการจองคิวตามเงื่อนไขที่ระบบกำหนด
@@ -77,7 +78,7 @@ if ($unreadUpdateInfo['count'] > 0 && $user['role'] === 'user') {
 }
 
 $stmt = $pdo->prepare('
-    SELECT b.*, s.service_name, s.category, s.requires_screening,
+    SELECT b.*, s.service_name, s.category, s.requires_screening, s.image_path, s.icon_class,
            hs.screening_result, hs.blood_pressure, hs.temperature,
            hs.no_symptoms, hs.has_other_symptom, hs.other_symptom_detail,
            hs.staff_note
@@ -119,6 +120,7 @@ function renderUserBookingCard(array $bk, array $user, array $updatedBookingIdSe
     $isRecentlyUpdated = isset($updatedBookingIdSet[(int)$bk['id']]);
     $isLatestCurrent = !$isPastGroup && ((int)$bk['id'] === $latestCurrentBookingId);
     $bookedAtText = formatBookedAtShort($bk['created_at'] ?? null);
+    $servicePhotoUrl = serviceImageUrl((int)$bk['service_id'], $bk['image_path'] ?? null);
 
     $cardBorderClass = '';
     if ($isRecentlyUpdated) {
@@ -129,31 +131,73 @@ function renderUserBookingCard(array $bk, array $user, array $updatedBookingIdSe
         $cardBorderClass = 'bg-light bg-opacity-50';
     }
     ?>
-    <div class="col-md-6" id="booking-<?= (int)$bk['id'] ?>">
-        <div class="card-sk card-sk-interactive p-4 h-100 d-flex flex-column <?= $cardBorderClass ?>">
-            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-                <div>
-                    <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
-                        <span class="badge <?= $isPastGroup ? 'bg-secondary-subtle text-secondary' : 'bg-navy-soft text-navy' ?> font-mono">
-                            <?= e($bk['booking_code']) ?> / คิวที่ <?= (int)$bk['queue_number'] ?>
-                        </span>
-                        <?php if ($isLatestCurrent): ?>
-                            <span class="badge bg-navy text-white">
-                                <i class="bi bi-stars text-gold me-1"></i>เพิ่งจองล่าสุด
+    <div class="col-md-6 <?= $isPastGroup ? 'js-past-booking-col' : '' ?>"
+         id="booking-<?= (int)$bk['id'] ?>"
+         <?= $isPastGroup ? 'data-past-status="' . e((string)$bk['status']) . '"' : '' ?>>
+        <div class="card-sk card-sk-interactive h-100 d-flex flex-column <?= !$isPastGroup ? 'sk-booking-card-current' : 'p-4' ?> <?= $cardBorderClass ?>">
+            <?php if (!$isPastGroup): ?>
+                <!-- การจองปัจจุบัน: แสดงรูปภาพประกอบบริการเด่นด้านบนการ์ด -->
+                <div class="sk-booking-cover">
+                    <?php if ($servicePhotoUrl): ?>
+                        <img src="<?= e($servicePhotoUrl) ?>" alt="<?= e($bk['service_name']) ?>" class="sk-booking-cover-img">
+                    <?php else: ?>
+                        <div class="w-100 h-100 d-flex align-items-center justify-content-center text-white opacity-75">
+                            <i class="bi <?= e($bk['icon_class'] ?: 'bi-heart-pulse') ?> display-4"></i>
+                        </div>
+                    <?php endif; ?>
+                    <div class="sk-booking-cover-overlay"></div>
+                    <div class="sk-booking-cover-top">
+                        <div class="d-flex align-items-center flex-wrap gap-1">
+                            <span class="badge bg-white text-navy font-mono shadow-sm">
+                                <?= e($bk['booking_code']) ?> • คิวที่ <?= (int)$bk['queue_number'] ?>
                             </span>
-                        <?php endif; ?>
-                        <?php if ($isRecentlyUpdated): ?>
-                            <span class="badge sk-badge-new">อัปเดตสถานะใหม่</span>
-                        <?php endif; ?>
-                        <?php if ($isPastGroup): ?>
-                            <span class="badge bg-secondary-subtle text-secondary border">รายการเก่า</span>
-                        <?php endif; ?>
+                            <?php if ($isLatestCurrent): ?>
+                                <span class="badge bg-navy text-white border border-warning shadow-sm">
+                                    <i class="bi bi-stars text-gold me-1"></i>เพิ่งจองล่าสุด
+                                </span>
+                            <?php endif; ?>
+                            <?php if ($isRecentlyUpdated): ?>
+                                <span class="badge sk-badge-new shadow-sm">อัปเดตสถานะใหม่</span>
+                            <?php endif; ?>
+                        </div>
+                        <span class="badge <?= e($stMeta['class']) ?> px-2 py-1 shadow-sm"><?= e($stMeta['label']) ?></span>
                     </div>
-                    <h3 class="h5 fw-bold <?= $isPastGroup ? 'text-secondary' : 'text-navy' ?> mb-0"><?= e($bk['service_name']) ?></h3>
-                    <small class="text-secondary"><?= e($bk['category']) ?></small>
+                    <div class="sk-booking-cover-bottom">
+                        <div>
+                            <div class="sk-booking-cover-title"><?= e($bk['service_name']) ?></div>
+                            <div class="sk-booking-cover-cat"><?= e($bk['category']) ?></div>
+                        </div>
+                    </div>
                 </div>
-                <span class="badge <?= e($stMeta['class']) ?> px-2 py-2"><?= e($stMeta['label']) ?></span>
-            </div>
+                <div class="p-4 d-flex flex-column flex-grow-1">
+            <?php else: ?>
+                <!-- การจองที่ผ่านมา: ใช้ Thumbnail ขนาดเล็กแบบซอฟต์ ไม่แย่งความเด่น -->
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="sk-booking-past-thumb">
+                            <?php if ($servicePhotoUrl): ?>
+                                <img src="<?= e($servicePhotoUrl) ?>" alt="<?= e($bk['service_name']) ?>">
+                            <?php else: ?>
+                                <i class="bi <?= e($bk['icon_class'] ?: 'bi-heart-pulse') ?> text-secondary fs-5"></i>
+                            <?php endif; ?>
+                        </div>
+                        <div>
+                            <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
+                                <span class="badge bg-secondary-subtle text-secondary font-mono">
+                                    <?= e($bk['booking_code']) ?> / คิวที่ <?= (int)$bk['queue_number'] ?>
+                                </span>
+                                <?php if ($isRecentlyUpdated): ?>
+                                    <span class="badge sk-badge-new">อัปเดตสถานะใหม่</span>
+                                <?php endif; ?>
+                                <span class="badge bg-secondary-subtle text-secondary border">รายการเก่า</span>
+                            </div>
+                            <h3 class="h6 fw-bold text-secondary mb-0"><?= e($bk['service_name']) ?></h3>
+                            <small class="text-secondary"><?= e($bk['category']) ?></small>
+                        </div>
+                    </div>
+                    <span class="badge <?= e($stMeta['class']) ?> px-2 py-2 flex-shrink-0"><?= e($stMeta['label']) ?></span>
+                </div>
+            <?php endif; ?>
 
             <div class="bg-light rounded-3 p-3 mb-3 small border">
                 <div class="mb-1"><i class="bi bi-calendar3 text-navy me-2"></i><strong>วันที่นัดรับบริการ:</strong> <?= e(thaiDate($bk['booking_date'])) ?></div>
@@ -225,6 +269,9 @@ function renderUserBookingCard(array $bk, array $user, array $updatedBookingIdSe
                     </button>
                 <?php endif; ?>
             </div>
+            <?php if (!$isPastGroup): ?>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
     <?php
@@ -279,16 +326,25 @@ require_once __DIR__ . '/../includes/header.php';
     </section>
 
     <!-- ส่วนที่ 2: ประวัติการจองที่ผ่านมา (รายการเก่า) -->
-    <?php if (!empty($pastBookings)): ?>
+    <?php if (!empty($pastBookings)):
+        $pastCompletedCnt = count(array_filter($pastBookings, static fn($x) => $x['status'] === 'completed'));
+        $pastCancelledCnt = count(array_filter($pastBookings, static fn($x) => $x['status'] === 'cancelled'));
+    ?>
         <section class="pt-3 border-top animate-in stagger-1">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                 <h2 class="h5 fw-bold text-secondary mb-0 d-flex align-items-center gap-2">
                     <i class="bi bi-clock-history"></i>
                     <span>การจองที่ผ่านมา (รายการเก่า)</span>
                 </h2>
-                <span class="badge bg-secondary-subtle text-secondary font-mono px-3 py-2"><?= count($pastBookings) ?> รายการ</span>
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="กรองรายการจองเก่า">
+                        <button type="button" class="btn btn-outline-secondary active js-past-filter" data-filter="all">ทั้งหมด (<?= count($pastBookings) ?>)</button>
+                        <button type="button" class="btn btn-outline-secondary js-past-filter" data-filter="completed">เสร็จสิ้น (<?= $pastCompletedCnt ?>)</button>
+                        <button type="button" class="btn btn-outline-secondary js-past-filter" data-filter="cancelled">ยกเลิก (<?= $pastCancelledCnt ?>)</button>
+                    </div>
+                </div>
             </div>
-            <div class="row g-3">
+            <div class="row g-3" id="pastBookingsGrid">
                 <?php foreach ($pastBookings as $bk): ?>
                     <?php renderUserBookingCard($bk, $user, $updatedBookingIdSet, $latestCurrentBookingId, true); ?>
                 <?php endforeach; ?>
@@ -404,6 +460,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     window.addEventListener('afterprint', () => {
         document.body.classList.remove('printing-ticket');
+    });
+
+    // กรองรายการจองที่ผ่านมา (ทั้งหมด / เสร็จสิ้น / ยกเลิก)
+    const pastFilterBtns = document.querySelectorAll('.js-past-filter');
+    const pastCols = document.querySelectorAll('.js-past-booking-col');
+    pastFilterBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const f = btn.dataset.filter || 'all';
+            pastFilterBtns.forEach(b => b.classList.toggle('active', b === btn));
+            pastCols.forEach(col => {
+                const st = col.dataset.pastStatus || '';
+                const show = f === 'all' || st === f;
+                col.classList.toggle('d-none', !show);
+            });
+        });
     });
 });
 </script>
