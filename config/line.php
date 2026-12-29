@@ -580,7 +580,7 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
         '📅 วันที่นัด: ' . $dateThai,
         '⏰ เวลา: ' . $timeSlot,
         '📌 สถานะ: ' . $statusLabel,
-        'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+        'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์ https://sukjai-klaibaan.wasmer.app/index.php ',
     ]);
         case 'booking_cancelled':
             return implode("\n", [
