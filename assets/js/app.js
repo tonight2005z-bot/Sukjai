@@ -204,4 +204,30 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
     });
+
+    // 4. ระบบปิดการแจ้งเตือน Flash Toast อัตโนมัติ (แบบลอยไม่กินพื้นที่หน้าเว็บ)
+    const flashToast = document.getElementById('skFlashToast');
+    const flashWrap = document.getElementById('skFlashToastWrap');
+    const flashCloseBtn = document.getElementById('skFlashCloseBtn');
+    if (flashToast && flashWrap) {
+        let dismissTimer = null;
+        const closeFlashToast = () => {
+            if (flashToast.classList.contains('is-closing')) return;
+            flashToast.classList.add('is-closing');
+            setTimeout(() => {
+                flashWrap.remove();
+            }, 230);
+        };
+        const startDismissTimer = (ms = 5000) => {
+            clearTimeout(dismissTimer);
+            dismissTimer = setTimeout(closeFlashToast, ms);
+        };
+
+        startDismissTimer(5000);
+        flashToast.addEventListener('mouseenter', () => clearTimeout(dismissTimer));
+        flashToast.addEventListener('mouseleave', () => startDismissTimer(2200));
+        if (flashCloseBtn) {
+            flashCloseBtn.addEventListener('click', closeFlashToast);
+        }
+    }
 });
