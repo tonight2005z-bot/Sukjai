@@ -9,8 +9,9 @@ $siteSettings = getSiteSettings($pdo);
 require __DIR__ . '/../includes/dashboard_data.php';
 
 $autoprint = isset($_GET['autoprint']) && $_GET['autoprint'] === '1';
-$hasCustomLogo = !empty($siteSettings['logo_path']) && is_file(__DIR__ . '/../' . ltrim($siteSettings['logo_path'], '/'));
-$emblemUrl = $hasCustomLogo ? baseUrl($siteSettings['logo_path']) : baseUrl('assets/img/icon-192.png');
+$customLogoUrl = siteLogoUrl($pdo, $siteSettings['logo_path'] ?? null);
+$hasCustomLogo = $customLogoUrl !== null;
+$emblemUrl = $customLogoUrl ?? baseUrl('assets/img/icon-192.png');
 $printedAtText = thaiDate(date('Y-m-d')) . ' เวลา ' . date('H:i') . ' น.';
 $backDashboardUrl = baseUrl(roleHomePath($user['role']) . ($dashFilterQuery !== '' ? '?' . $dashFilterQuery : ''));
 if ($user['role'] === 'staff') {
