@@ -3,10 +3,6 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Bangkok');
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/line.php';
 
@@ -1619,4 +1615,162 @@ function getStaffIncomingAlerts(PDO $pdo, int $staffId, string $role): array
 
     return $alerts;
 }
+
+/**
+ * สร้างตารางเก็บ PHP Session ใน MySQL เพื่อไม่ให้หลุดออกจากระบบเมื่อ Deploy ใหม่หรือรีสตาร์ท Container บน Wasmer
+ */
+function ensureAppSessionsTable(PDO $pdo): void
+{
+    static $ensured = false;
+    if ($ensured) {
+        return;
+    }
+    $ensured = true;
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `app_sessions` (
+              `id` VARCHAR(128) NOT NULL,
+              `data` MEDIUMTEXT NOT NULL,
+              `expires_at` INT UNSIGNED NOT NULL,
+              `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              INDEX `idx_app_sessions_expires` (`expires_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    } catch (Throwable $e) {
+        // ข้ามหากไม่สามารถสร้างตารางได้
+    }
+}
+
+final class MySqlSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+{
+    private PDO $pdo;
+    private int $lifetime;
+
+    public function __construct(PDO $pdo, int $lifetime = 86400)
+    {
+        $this->pdo = $pdo;
+        $this->lifetime = max(60, $lifetime);
+    }
+
+    public function open(string $path, string $name): bool
+    {
+        return true;
+    }
+
+    public function close(): bool
+    {
+        return true;
+    }
+
+    public function validateId(string $id): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT 1 FROM app_sessions WHERE id = ? AND expires_at >= ? LIMIT 1');
+            $stmt->execute([$id, time()]);
+            return (bool)$stmt->fetchColumn();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    public function updateTimestamp(string $id, string $data): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('UPDATE app_sessions SET expires_at = ? WHERE id = ?');
+            return $stmt->execute([time() + $this->lifetime, $id]);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    public function read(string $id): string|false
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT data FROM app_sessions WHERE id = ? AND expires_at >= ? LIMIT 1');
+            $stmt->execute([$id, time()]);
+            $data = $stmt->fetchColumn();
+            return is_string($data) ? $data : '';
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    public function write(string $id, string $data): bool
+    {
+        try {
+            if ($data === '') {
+                $del = $this->pdo->prepare('DELETE FROM app_sessions WHERE id = ?');
+                return $del->execute([$id]);
+            }
+            $expiresAt = time() + $this->lifetime;
+            $stmt = $this->pdo->prepare('
+                INSERT INTO app_sessions (id, data, expires_at)
+                VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE data = VALUES(data), expires_at = VALUES(expires_at)
+            ');
+            return $stmt->execute([$id, $data, $expiresAt]);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    public function destroy(string $id): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('DELETE FROM app_sessions WHERE id = ?');
+            return $stmt->execute([$id]);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    public function gc(int $max_lifetime): int|false
+    {
+        try {
+            $stmt = $this->pdo->prepare('DELETE FROM app_sessions WHERE expires_at < ?');
+            $stmt->execute([time()]);
+            return $stmt->rowCount();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
+function startAppSession(int $lifetimeSeconds = 86400): void
+{
+    if (PHP_SAPI === 'cli' || session_status() !== PHP_SESSION_NONE || headers_sent()) {
+        return;
+    }
+
+    $lifetimeSeconds = max(60, $lifetimeSeconds);
+    @ini_set('session.gc_maxlifetime', (string)$lifetimeSeconds);
+    @ini_set('session.cookie_lifetime', (string)$lifetimeSeconds);
+    @ini_set('session.use_strict_mode', '1');
+
+    $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+
+    session_set_cookie_params([
+        'lifetime' => $lifetimeSeconds,
+        'path' => '/',
+        'domain' => '',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+
+    try {
+        $pdo = getPDO();
+        ensureAppSessionsTable($pdo);
+        $handler = new MySqlSessionHandler($pdo, $lifetimeSeconds);
+        session_set_save_handler($handler, true);
+    } catch (Throwable $e) {
+        // Fallback ไปใช้ File Session มาตรฐานหากลงทะเบียน DB handler ไม่สำเร็จ
+    }
+
+    session_start();
+}
+
+startAppSession(86400);
 
