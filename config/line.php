@@ -557,7 +557,7 @@ function linePushMessage(PDO $pdo, string $toLineUserId, string $text, array $me
 function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow): string
 {
     $settings = getSiteSettings($pdo);
-    $centerTitle = (string)($settings['app_full_title'] ?? 'ศูนย์ฟื้นฟูสุขภาพ สุขใจใกล้บ้าน');
+    $centerTitle = (string)($settings['app_full_title'] ?? '🔔ศูนย์ฟื้นฟูสุขภาพ สุขใจใกล้บ้าน🔔');
     $bookingCode = (string)($bookingRow['booking_code'] ?? '');
     $serviceName = (string)($bookingRow['service_name'] ?? '');
     $dateThai = thaiDate((string)($bookingRow['booking_date'] ?? ''), true);
@@ -571,16 +571,16 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
         case 'booking_created':
             $heading = ($bookingRow['status'] === 'waiting')
                 ? 'รับคำขอจองคิวบริการเรียบร้อยแล้ว'
-                : 'ยืนยันการจองคิวบริการสำเร็จ';
+                : '✅ ยืนยันการจองคิวบริการสำเร็จ';
             return implode("\n", [
                 $centerTitle,
                 $heading,
-                'รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
-                'บริการ: ' . $serviceName,
-                'วันที่นัด: ' . $dateThai,
-                'เวลา: ' . $timeSlot,
-                'สถานะ: ' . $statusLabel,
-                'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+                '🔑รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
+                '💊บริการ: ' . $serviceName,
+                '📆วันที่นัด: ' . $dateThai,
+                '⌚เวลา: ' . $timeSlot,
+                '✅สถานะ: ' . $statusLabel,
+                '📝กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
             ]);
 
         case 'booking_cancelled':
