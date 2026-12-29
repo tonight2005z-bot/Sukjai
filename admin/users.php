@@ -151,16 +151,22 @@ require_once __DIR__ . '/../includes/header.php';
                 <tbody>
                     <?php foreach ($usersList as $u):
                         $isNewUser = ($u['role'] === 'user') && ((int)$u['id'] > $prevSeenAdminUserId);
+                        $uAvatarUrl = userAvatarUrl($pdo, $u);
                     ?>
                         <tr class="<?= $isNewUser ? 'sk-row-new' : '' ?>">
                             <td>
-                                <div class="fw-semibold text-navy">
-                                    <?= e($u['full_name']) ?>
-                                    <?php if ($isNewUser): ?>
-                                        <span class="badge sk-badge-new ms-1">ใหม่</span>
-                                    <?php endif; ?>
+                                <div class="d-flex align-items-center gap-2">
+                                    <img src="<?= e($uAvatarUrl) ?>" alt="โปรไฟล์ <?= e($u['full_name']) ?>" class="sk-avatar sk-avatar-sm flex-shrink-0">
+                                    <div>
+                                        <div class="fw-semibold text-navy">
+                                            <?= e($u['full_name']) ?>
+                                            <?php if ($isNewUser): ?>
+                                                <span class="badge sk-badge-new ms-1">ใหม่</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <small class="text-secondary"><code class="font-mono"><?= e($u['username']) ?></code></small>
+                                    </div>
                                 </div>
-                                <small class="text-secondary"><code class="font-mono"><?= e($u['username']) ?></code></small>
                             </td>
                             <td><span class="badge bg-navy-soft text-navy"><?= e(roleLabel($u['role'])) ?></span></td>
                             <td class="small">
