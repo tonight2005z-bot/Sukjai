@@ -569,20 +569,19 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
     // ห้ามส่งข้อมูลสุขภาพ อาการป่วย โรคประจำตัว หรือผลคัดกรองละเอียดทาง LINE โดยเด็ดขาด
     switch ($eventType) {
         case 'booking_created':
-            $heading = ($bookingRow['status'] === 'waiting')
-                ? 'รับคำขอจองคิวบริการเรียบร้อยแล้ว'
-                : ' ยืนยันการจองคิวบริการสำเร็จ';
-            return implode("\n", [
-                $centerTitle,
-                $heading,
-                'รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
-                'บริการ: ' . $serviceName,
-                'วันที่นัด: ' . $dateThai,
-                'เวลา: ' . $timeSlot,
-                'สถานะ: ' . $statusLabel,
-                'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
-            ]);
-
+    $heading = ($bookingRow['status'] === 'waiting')
+        ? '⏳ รับคำขอจองคิวบริการเรียบร้อยแล้ว'
+        : '✅ ยืนยันการจองคิวบริการสำเร็จ';
+    return implode("\n", [
+        '🏥 ' . $centerTitle,
+        $heading,
+        '🎫 รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
+        '💆 บริการ: ' . $serviceName,
+        '📅 วันที่นัด: ' . $dateThai,
+        '⏰ เวลา: ' . $timeSlot,
+        '📌 สถานะ: ' . $statusLabel,
+        'กรุณาตรวจสอบรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+    ]);
         case 'booking_cancelled':
             return implode("\n", [
                 $centerTitle,
