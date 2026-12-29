@@ -496,6 +496,57 @@ function siteLogoUrl(PDO $pdo, ?string $logoPath): ?string
 }
 
 /**
+ * ตรวจสอบและเพิ่มคอลัมน์ avatar_path ในตาราง users อัตโนมัติ (หากยังไม่มี)
+ */
+function ensureUserAvatarColumn(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'avatar_path'")->fetch();
+        if (!$col) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `avatar_path` VARCHAR(255) DEFAULT NULL AFTER `underlying_disease`");
+        }
+    } catch (Throwable $e) {
+        // ข้ามหากไม่สามารถปรับโครงสร้างได้
+    }
+}
+
+function defaultGenderAvatarRel(?string $gender): string
+{
+    return match (trim((string)$gender)) {
+        'ชาย' => 'assets/img/avatars/avatar_male.svg',
+        'หญิง' => 'assets/img/avatars/avatar_female.svg',
+        default => 'assets/img/avatars/avatar_other.svg',
+    };
+}
+
+function defaultGenderAvatarUrl(?string $gender): string
+{
+    $rel = defaultGenderAvatarRel($gender);
+    $abs = __DIR__ . '/../' . $rel;
+    $ver = is_file($abs) ? ('?v=' . (int)@filemtime($abs)) : '';
+    return baseUrl($rel) . $ver;
+}
+
+function userHasCustomAvatar(PDO $pdo, array $user): bool
+{
+    return resolveStoredAssetUrl($pdo, $user['avatar_path'] ?? null) !== null;
+}
+
+function userAvatarUrl(PDO $pdo, array $user): string
+{
+    $customUrl = resolveStoredAssetUrl($pdo, $user['avatar_path'] ?? null);
+    if ($customUrl !== null) {
+        return $customUrl;
+    }
+    return defaultGenderAvatarUrl($user['gender'] ?? null);
+}
+
+/**
  * บันทึกไฟล์ภาพอัปโหลดลงตาราง uploaded_assets ใน MySQL
  */
 function saveUploadedImageToDb(
