@@ -471,10 +471,25 @@ $hasCustomLogo = $customLogoUrl !== null;
     </div>
 </div>
 
+<?php if ($flash):
+    $flashType = in_array($flash['type'] ?? '', ['success', 'danger', 'warning', 'info'], true) ? $flash['type'] : 'info';
+    $flashIcon = match ($flashType) {
+        'success' => 'bi-check-circle-fill',
+        'danger' => 'bi-exclamation-triangle-fill',
+        'warning' => 'bi-exclamation-circle-fill',
+        default => 'bi-info-circle-fill',
+    };
+?>
+<div id="skFlashToastWrap" class="sk-flash-toast-wrap no-print" aria-live="polite" aria-atomic="true">
+    <div id="skFlashToast" class="sk-flash-toast is-<?= e($flashType) ?>" role="alert">
+        <span class="sk-flash-icon" aria-hidden="true">
+            <i class="bi <?= e($flashIcon) ?>"></i>
+        </span>
+        <div class="sk-flash-body"><?= e($flash['message']) ?></div>
+        <button type="button" class="btn-close sk-flash-close" id="skFlashCloseBtn" aria-label="ปิด"></button>
+        <div class="sk-flash-progress" aria-hidden="true"></div>
+    </div>
+</div>
+<?php endif; ?>
+
 <main class="sk-container <?= !empty($isFullBleedPage) ? 'pt-0 pb-4 pb-md-5' : 'py-4 py-md-5' ?>">
-    <?php if ($flash): ?>
-        <div class="alert alert-<?= e($flash['type']) ?> alert-dismissible fade show rounded-3 shadow-sm border-0 no-print mb-4 animate-in <?= !empty($isFullBleedPage) ? 'mt-3' : '' ?>" role="alert">
-            <i class="bi bi-info-circle-fill me-2"></i><?= e($flash['message']) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="ปิด"></button>
-        </div>
-    <?php endif; ?>
