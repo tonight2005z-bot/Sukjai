@@ -421,16 +421,189 @@ function ensureServiceImageColumn(PDO $pdo): void
 }
 
 /**
+ * สร้างตารางเก็บไฟล์ภาพอัปโหลดถาวรในฐานข้อมูล (รองรับการ Deploy บน Wasmer ที่ดิสก์ถูกรีเซ็ต)
+ */
+function ensureUploadedAssetsTable(PDO $pdo): void
+{
+    static $ensured = false;
+    if ($ensured) {
+        return;
+    }
+    $ensured = true;
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `uploaded_assets` (
+              `asset_key` VARCHAR(100) NOT NULL,
+              `mime_type` VARCHAR(80) NOT NULL,
+              `file_size` INT UNSIGNED NOT NULL DEFAULT 0,
+              `file_data` MEDIUMBLOB NOT NULL,
+              `updated_by` INT UNSIGNED DEFAULT NULL,
+              `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (`asset_key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    } catch (Throwable $e) {
+        // ข้ามหากไม่สามารถสร้างตารางได้
+    }
+}
+
+function uploadedAssetExists(PDO $pdo, string $assetKey, bool $forceRefresh = false): bool
+{
+    static $keysMap = null;
+    if ($assetKey === '') {
+        return false;
+    }
+    if ($keysMap === null || $forceRefresh) {
+        ensureUploadedAssetsTable($pdo);
+        $keysMap = [];
+        try {
+            foreach ($pdo->query('SELECT asset_key FROM uploaded_assets')->fetchAll(PDO::FETCH_COLUMN) as $k) {
+                $keysMap[(string)$k] = true;
+            }
+        } catch (Throwable $e) {
+            // คงค่าว่าง
+        }
+    }
+    return isset($keysMap[$assetKey]);
+}
+
+/**
+ * แปลงพาธรูปที่บันทึกไว้ (ทั้งแบบ db:<key> ใน MySQL และไฟล์จริงใน assets/img/) เป็น URL พร้อมใช้งาน
+ */
+function resolveStoredAssetUrl(PDO $pdo, ?string $storedPath): ?string
+{
+    if ($storedPath === null) {
+        return null;
+    }
+    $trimmed = trim($storedPath);
+    if ($trimmed === '') {
+        return null;
+    }
+    if (str_starts_with($trimmed, 'db:')) {
+        $key = substr($trimmed, 3);
+        if ($key !== '' && uploadedAssetExists($pdo, $key)) {
+            return baseUrl('api/asset.php?key=' . rawurlencode($key));
+        }
+        return null;
+    }
+    $rel = ltrim($trimmed, '/');
+    $abs = __DIR__ . '/../' . $rel;
+    if (is_file($abs)) {
+        return baseUrl($rel) . '?v=' . (int)@filemtime($abs);
+    }
+    return null;
+}
+
+function siteLogoUrl(PDO $pdo, ?string $logoPath): ?string
+{
+    return resolveStoredAssetUrl($pdo, $logoPath);
+}
+
+/**
+ * บันทึกไฟล์ภาพอัปโหลดลงตาราง uploaded_assets ใน MySQL
+ */
+function saveUploadedImageToDb(
+    PDO $pdo,
+    string $keyPrefix,
+    array $file,
+    int $maxBytes,
+    array $allowedExt,
+    ?int $actorId = null
+): array {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        return ['ok' => false, 'error' => 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์ภาพ'];
+    }
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > $maxBytes) {
+        $maxMb = (int)ceil($maxBytes / (1024 * 1024));
+        return ['ok' => false, 'error' => "ขนาดไฟล์ภาพต้องไม่เกิน {$maxMb} MB"];
+    }
+    $tmpName = (string)($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        return ['ok' => false, 'error' => 'ไม่พบไฟล์อัปโหลดที่ถูกต้อง'];
+    }
+
+    $ext = strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION));
+    if (!in_array($ext, $allowedExt, true)) {
+        return ['ok' => false, 'error' => 'รูปแบบไฟล์ภาพไม่รองรับ'];
+    }
+
+    $rawBytes = @file_get_contents($tmpName);
+    if ($rawBytes === false || $rawBytes === '') {
+        return ['ok' => false, 'error' => 'ไม่สามารถอ่านข้อมูลไฟล์ภาพได้'];
+    }
+
+    $mimeType = '';
+    if ($ext === 'svg') {
+        if (stripos($rawBytes, '<svg') === false || preg_match('/<script\b|javascript:|on[a-z]+\s*=/i', $rawBytes)) {
+            return ['ok' => false, 'error' => 'ไฟล์ SVG ไม่ปลอดภัยหรือไม่ถูกต้อง'];
+        }
+        $mimeType = 'image/svg+xml';
+    } else {
+        $imgInfo = @getimagesize($tmpName);
+        $detectedMime = is_array($imgInfo) ? (string)($imgInfo['mime'] ?? '') : '';
+        $validMimes = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!in_array($detectedMime, $validMimes, true)) {
+            return ['ok' => false, 'error' => 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG, JPEG หรือ WEBP ที่ถูกต้องเท่านั้น'];
+        }
+        $mimeType = $detectedMime;
+    }
+
+    ensureUploadedAssetsTable($pdo);
+    $cleanPrefix = preg_replace('/[^a-zA-Z0-9_-]/', '_', $keyPrefix) ?: 'asset';
+    $cleanPrefix = substr($cleanPrefix, 0, 60);
+    $assetKey = $cleanPrefix . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3));
+
+    try {
+        $stmt = $pdo->prepare('
+            INSERT INTO uploaded_assets (asset_key, mime_type, file_size, file_data, updated_by)
+            VALUES (?, ?, ?, ?, ?)
+        ');
+        $stmt->execute([$assetKey, $mimeType, strlen($rawBytes), $rawBytes, $actorId]);
+        return ['ok' => true, 'stored_path' => 'db:' . $assetKey];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'ไม่สามารถบันทึกไฟล์ภาพลงฐานข้อมูลได้'];
+    }
+}
+
+function deleteStoredAsset(PDO $pdo, ?string $storedPath): void
+{
+    if ($storedPath === null) {
+        return;
+    }
+    $trimmed = trim($storedPath);
+    if ($trimmed === '') {
+        return;
+    }
+    if (str_starts_with($trimmed, 'db:')) {
+        $key = substr($trimmed, 3);
+        if ($key !== '') {
+            try {
+                ensureUploadedAssetsTable($pdo);
+                $pdo->prepare('DELETE FROM uploaded_assets WHERE asset_key = ?')->execute([$key]);
+            } catch (Throwable $e) {
+                // คงการทำงานต่อ
+            }
+        }
+        return;
+    }
+    $rel = ltrim($trimmed, '/');
+    if (str_starts_with($rel, 'assets/img/uploads/')) {
+        $abs = __DIR__ . '/../' . $rel;
+        if (is_file($abs)) {
+            @unlink($abs);
+        }
+    }
+}
+
+/**
  * คืนค่า URL ไอคอน 3D ของบริการ (รองรับทั้งไอคอนที่ผู้ดูแล/เจ้าหน้าที่อัปโหลดแก้ไขเอง และไอคอนเริ่มต้นใน assets/img/icons/)
  */
 function serviceIconUrl(int $serviceId, ?string $customIconPath = null): ?string
 {
-    if ($customIconPath !== null && trim($customIconPath) !== '') {
-        $rel = ltrim(trim($customIconPath), '/');
-        $abs = __DIR__ . '/../' . $rel;
-        if (is_file($abs)) {
-            return baseUrl($rel) . '?v=' . (int)@filemtime($abs);
-        }
+    $customUrl = resolveStoredAssetUrl(getPDO(), $customIconPath);
+    if ($customUrl !== null) {
+        return $customUrl;
     }
 
     $baseDir = __DIR__ . '/../assets/img/icons/';
@@ -518,12 +691,9 @@ function categoryIconUrl(PDO $pdo, string $category, ?string $customPathOverride
         $map = getCategoryIconCustomMap($pdo);
         $customPath = $map[$category] ?? null;
     }
-    if ($customPath !== null && trim($customPath) !== '') {
-        $rel = ltrim(trim($customPath), '/');
-        $abs = __DIR__ . '/../' . $rel;
-        if (is_file($abs)) {
-            return baseUrl($rel) . '?v=' . (int)@filemtime($abs);
-        }
+    $customUrl = resolveStoredAssetUrl($pdo, $customPath);
+    if ($customUrl !== null) {
+        return $customUrl;
     }
     $defRel = defaultCategoryIconRel($category);
     if ($defRel !== '') {
@@ -540,12 +710,9 @@ function categoryIconUrl(PDO $pdo, string $category, ?string $customPathOverride
  */
 function serviceImageUrl(int $serviceId, ?string $customPath = null): ?string
 {
-    if ($customPath !== null && trim($customPath) !== '') {
-        $rel = ltrim(trim($customPath), '/');
-        $abs = __DIR__ . '/../' . $rel;
-        if (is_file($abs)) {
-            return baseUrl($rel) . '?v=' . (int)@filemtime($abs);
-        }
+    $customUrl = resolveStoredAssetUrl(getPDO(), $customPath);
+    if ($customUrl !== null) {
+        return $customUrl;
     }
 
     $baseDir = __DIR__ . '/../assets/img/services/';
