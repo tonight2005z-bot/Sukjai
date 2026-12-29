@@ -13,6 +13,53 @@ foreach ($services as $s) {
     $serviceMap[(int)$s['id']] = $s;
 }
 
+// ดึงวันเปิดให้บริการจริงของแต่ละบริการจาก service_schedules เพื่อแสดงบนการ์ดเลือกบริการ
+$serviceOpenDaysMap = [];
+$odRows = $pdo->query('
+    SELECT DISTINCT service_id, day_of_week
+    FROM service_schedules
+    WHERE is_active = 1
+    ORDER BY service_id ASC, day_of_week ASC
+')->fetchAll();
+foreach ($odRows as $od) {
+    $serviceOpenDaysMap[(int)$od['service_id']][] = (int)$od['day_of_week'];
+}
+
+// จัดเรียงลำดับบริการ: เรียงตามวันเปิดให้บริการ จันทร์ -> ศุกร์ และย้ายบริการที่เปิดทุกวัน จ.-ศ. (เช่น ฟิตเนส) ไปไว้ท้ายสุด
+usort($services, static function (array $a, array $b) use ($serviceOpenDaysMap): int {
+    $daysA = $serviceOpenDaysMap[(int)$a['id']] ?? [];
+    $daysB = $serviceOpenDaysMap[(int)$b['id']] ?? [];
+    $isEveryA = (count($daysA) >= 5) ? 1 : 0;
+    $isEveryB = (count($daysB) >= 5) ? 1 : 0;
+    if ($isEveryA !== $isEveryB) {
+        return $isEveryA <=> $isEveryB;
+    }
+    $firstA = !empty($daysA) ? min($daysA) : 99;
+    $firstB = !empty($daysB) ? min($daysB) : 99;
+    if ($firstA !== $firstB) {
+        return $firstA <=> $firstB;
+    }
+    return (int)$a['id'] <=> (int)$b['id'];
+});
+
+function formatServiceOpenDaysSummary(array $days): string
+{
+    if (empty($days)) {
+        return 'ยังไม่เปิดรอบจอง';
+    }
+    sort($days);
+    if ($days === [1, 2, 3, 4, 5]) {
+        return 'ทุกวัน จันทร์–ศุกร์';
+    }
+    if (count($days) === 1) {
+        return 'เฉพาะวัน' . thaiDayName($days[0]);
+    }
+    if (count($days) === 2 && ($days[1] - $days[0] === 1)) {
+        return 'วัน' . thaiDayName($days[0]) . '–' . thaiDayName($days[1]);
+    }
+    return implode(', ', array_map(static fn($d) => 'วัน' . thaiDayName($d), $days));
+}
+
 $preServiceId = (int)($_GET['service_id'] ?? ($_POST['service_id'] ?? ($services[0]['id'] ?? 0)));
 $preScheduleId = (int)($_GET['schedule_id'] ?? ($_POST['schedule_id'] ?? 0));
 $defaultDate = date('N') >= 6 ? date('Y-m-d', strtotime('next monday')) : date('Y-m-d');
@@ -319,50 +366,123 @@ require_once __DIR__ . '/../includes/header.php';
 
             <!-- ขั้นตอนที่ 1: เลือกบริการและวันที่ -->
             <div class="card-sk p-4 mb-4 animate-in">
-                <h2 class="h5 fw-bold text-navy mb-3 d-flex align-items-center gap-2">
-                    <span class="badge bg-navy font-mono">1</span>
-                    <span>เลือกประเภทบริการและวันที่เข้ารับบริการ</span>
-                </h2>
-                <div class="row g-3">
-                    <div class="col-md-7">
-                        <label for="serviceSelect" class="form-label">ประเภทบริการ <span class="text-danger">*</span></label>
-                        <select name="service_id" id="serviceSelect" class="form-select form-select-lg" required>
-                            <?php foreach ($services as $svc):
-                                $svcPhotoUrl = serviceImageUrl((int)$svc['id'], $svc['image_path'] ?? null);
-                                $svcIcon3dUrl = serviceIconUrl((int)$svc['id'], $svc['icon_image_path'] ?? null);
-                            ?>
-                                <option
-                                    value="<?= (int)$svc['id'] ?>"
-                                    data-name="<?= e($svc['service_name']) ?>"
-                                    data-cat="<?= e($svc['category']) ?>"
-                                    data-duration="<?= (int)$svc['duration_minutes'] ?>"
-                                    data-note="<?= e($svc['schedule_note'] ?? '') ?>"
-                                    data-screening="<?= (int)$svc['requires_screening'] ?>"
-                                    data-photo="<?= e($svcPhotoUrl ?? '') ?>"
-                                    data-icon-img="<?= e($svcIcon3dUrl ?? '') ?>"
-                                    <?= (int)$svc['id'] === $preServiceId ? 'selected' : '' ?>>
-                                    [<?= e($svc['category']) ?>] <?= e($svc['service_name']) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <div class="small text-navy mt-2 fw-medium" id="serviceScheduleNote"></div>
-                    </div>
-                    <div class="col-md-5">
-                        <label for="dateInput" class="form-label">วันที่ต้องการรับบริการ <span class="text-danger">*</span></label>
-                        <input type="date" name="booking_date" id="dateInput" min="<?= e(date('Y-m-d')) ?>" value="<?= e($preDate) ?>" class="form-control form-control-lg" required>
-                    </div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <h2 class="h5 fw-bold text-navy mb-0 d-flex align-items-center gap-2">
+                        <span class="badge bg-navy font-mono">1</span>
+                        <span>เลือกประเภทบริการและวันที่เข้ารับบริการ</span>
+                    </h2>
+                    <small class="text-secondary">คลิกเลือกบริการที่ต้องการ (แต่ละบริการแสดงวันเปิดให้เห็นชัดเจน)</small>
                 </div>
 
-                <!-- แถบนำทางวันเปิดให้บริการจริงและปุ่มลัดเลือกวันที่จองได้ทันที -->
-                <div id="openDaysGuideBox" class="mt-3 pt-3 border-top d-none">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                        <div class="small fw-semibold text-navy">
-                            <i class="bi bi-calendar2-check-fill text-gold me-1"></i>
-                            บริการนี้เปิดจอง: <span id="openDaysSummaryText" class="text-primary">-</span>
-                        </div>
-                        <small class="text-secondary">คลิกวันที่ด้านล่างเพื่อข้ามไปยังวันนั้นได้ทันที</small>
+                <!-- Visual Service Picker: การ์ดเลือกบริการพร้อมวันเปิดให้บริการจริง -->
+                <div class="mb-3">
+                    <label class="form-label mb-2">ประเภทบริการ <span class="text-danger">*</span></label>
+                    <select name="service_id" id="serviceSelect" class="d-none" required>
+                        <option value="">-- ยังไม่ได้เลือกบริการ --</option>
+                        <?php foreach ($services as $svc):
+                            $svcPhotoUrl = serviceImageUrl((int)$svc['id'], $svc['image_path'] ?? null);
+                            $svcIcon3dUrl = serviceIconUrl((int)$svc['id'], $svc['icon_image_path'] ?? null);
+                        ?>
+                            <option
+                                value="<?= (int)$svc['id'] ?>"
+                                data-name="<?= e($svc['service_name']) ?>"
+                                data-cat="<?= e($svc['category']) ?>"
+                                data-duration="<?= (int)$svc['duration_minutes'] ?>"
+                                data-note="<?= e($svc['schedule_note'] ?? '') ?>"
+                                data-screening="<?= (int)$svc['requires_screening'] ?>"
+                                data-photo="<?= e($svcPhotoUrl ?? '') ?>"
+                                data-icon-img="<?= e($svcIcon3dUrl ?? '') ?>"
+                                <?= (int)$svc['id'] === $preServiceId ? 'selected' : '' ?>>
+                                [<?= e($svc['category']) ?>] <?= e($svc['service_name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+
+                    <div class="sk-svc-picker-grid" id="servicePickerGrid" role="radiogroup" aria-label="เลือกประเภทบริการ">
+                        <?php
+                        $shortDayNames = [1 => 'จ.', 2 => 'อ.', 3 => 'พ.', 4 => 'พฤ.', 5 => 'ศ.'];
+                        $totalSvcCount = count($services);
+                        foreach ($services as $sIdx => $svc):
+                            $sid = (int)$svc['id'];
+                            $isSel = ($sid === $preServiceId);
+                            $svcIcon3dUrl = serviceIconUrl($sid, $svc['icon_image_path'] ?? null);
+                            $openDaysArr = $serviceOpenDaysMap[$sid] ?? [];
+                            $openSummary = formatServiceOpenDaysSummary($openDaysArr);
+                            $isFullSpan = ($totalSvcCount % 2 === 1 && $sIdx === $totalSvcCount - 1 && count($openDaysArr) >= 5);
+                        ?>
+                            <button type="button"
+                                    class="sk-svc-picker-card js-svc-picker-card <?= $isSel ? 'is-selected' : '' ?> <?= $isFullSpan ? 'is-full-span' : '' ?>"
+                                    data-service-id="<?= $sid ?>"
+                                    role="radio"
+                                    aria-checked="<?= $isSel ? 'true' : 'false' ?>"
+                                    title="คลิกเพื่อเลือกบริการ หรือคลิกซ้ำเพื่อยกเลิก">
+                                <i class="bi bi-check-circle-fill sk-svc-picker-check" aria-hidden="true"></i>
+                                <div class="service-icon-box service-icon-box-3d" style="width:46px;height:46px;">
+                                    <?php if ($svcIcon3dUrl): ?>
+                                        <img src="<?= e($svcIcon3dUrl) ?>" alt="" class="service-icon-img">
+                                    <?php else: ?>
+                                        <i class="bi <?= e($svc['icon_class'] ?: 'bi-heart-pulse') ?> text-navy"></i>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="sk-svc-picker-body">
+                                    <div class="sk-svc-picker-title mb-1"><?= e($svc['service_name']) ?></div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+                                        <span class="badge <?= e(categoryBadgeClass((string)$svc['category'])) ?>" style="font-size:0.68rem;">
+                                            <?= e($svc['category']) ?>
+                                        </span>
+                                        <span class="badge bg-light text-secondary border font-mono" style="font-size:0.68rem;">
+                                            <?= (int)$svc['duration_minutes'] ?> นาที
+                                        </span>
+                                        <?php if ((int)$svc['requires_screening'] === 1): ?>
+                                            <span class="badge bg-gold-soft text-gold-dark" style="font-size:0.68rem;">ต้องคัดกรอง</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-1">
+                                        <span class="sk-svc-day-pill">
+                                            <i class="bi bi-calendar-week"></i><?= e($openSummary) ?>
+                                        </span>
+                                        <span class="sk-svc-day-dots" title="วันเปิดให้บริการ (สีเขียว = เปิด)">
+                                            <?php foreach ($shortDayNames as $dNum => $dLabel): ?>
+                                                <span class="sk-svc-day-dot <?= in_array($dNum, $openDaysArr, true) ? 'is-open' : '' ?>"><?= e($dLabel) ?></span>
+                                            <?php endforeach; ?>
+                                        </span>
+                                    </div>
+                                </div>
+                            </button>
+                        <?php endforeach; ?>
                     </div>
-                    <div id="quickDateChips" class="d-flex flex-wrap gap-2"></div>
+                    <div class="small text-navy mt-2 fw-medium" id="serviceScheduleNote"></div>
+                </div>
+
+                <div class="pt-3 mt-1 border-top">
+                    <div class="row g-3 align-items-end mb-3">
+                        <div class="col-md-6">
+                            <label for="dateInput" class="form-label">วันที่ต้องการรับบริการ <span class="text-danger">*</span></label>
+                            <div class="input-group input-group-lg">
+                                <input type="date" name="booking_date" id="dateInput" min="<?= e(date('Y-m-d')) ?>" value="<?= e($preDate) ?>" class="form-control" required>
+                                <button type="button" class="btn btn-outline-secondary" id="clearDateBtn" title="ล้างวันที่ที่เลือก">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="small text-secondary pb-2">
+                                <i class="bi bi-hand-index-thumb text-gold me-1"></i>
+                                เลือกวันที่จากช่องปฏิทินด้านซ้าย หรือคลิกปุ่มวันที่เปิดจองด้านล่าง (คลิกซ้ำที่วันที่หรือบริการเดิมเพื่อยกเลิกได้)
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="openDaysGuideBox" class="sk-open-days-box d-none">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div class="small fw-semibold text-navy">
+                                <i class="bi bi-calendar2-check-fill text-gold me-1"></i>
+                                วันเปิดจองที่แนะนำ: <span id="openDaysSummaryText" class="text-primary">-</span>
+                            </div>
+                            <small class="text-secondary">คลิกปุ่มวันที่เพื่อเลือก (คลิกซ้ำเพื่อยกเลิก)</small>
+                        </div>
+                        <div id="quickDateChips" class="sk-quick-date-grid"></div>
+                    </div>
                 </div>
             </div>
 
@@ -596,7 +716,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function isScreeningRequired() {
         const opt = serviceSelect.options[serviceSelect.selectedIndex];
-        return opt && opt.dataset.screening === '1';
+        return Boolean(serviceSelect.value && opt && opt.dataset.screening === '1');
     }
 
     function validateScreening() {
@@ -639,13 +759,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function updateSubmitState() {
+        const hasService = Boolean(serviceSelect.value && Number(serviceSelect.value) > 0);
         const hasSlot = Boolean(scheduleIdInput.value && Number(scheduleIdInput.value) > 0);
         const screenState = validateScreening();
-        const canSubmit = hasSlot && screenState.valid;
+        const canSubmit = hasService && hasSlot && screenState.valid;
         submitBtn.disabled = !canSubmit;
 
         if (submitGuardHint) {
-            if (hasSlot && !screenState.valid) {
+            if (hasService && hasSlot && !screenState.valid) {
                 submitGuardHint.textContent = screenState.message;
                 submitGuardHint.classList.remove('d-none');
             } else {
@@ -684,16 +805,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function jumpToDate(targetDate) {
         if (!targetDate) return;
-        dateInput.value = targetDate;
+        if (dateInput.value === targetDate) {
+            dateInput.value = '';
+        } else {
+            dateInput.value = targetDate;
+        }
         loadSlots();
     }
 
     function buildDateChipButton(d, currentDate) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        const isSelected = d.date === currentDate;
+        const isSelected = currentDate !== '' && d.date === currentDate;
         if (isSelected) {
             btn.className = 'btn btn-sm btn-sk d-inline-flex align-items-center gap-1';
+            btn.title = 'คลิกซ้ำเพื่อยกเลิกการเลือกวันที่นี้';
         } else if (d.is_full) {
             btn.className = 'btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1';
         } else {
@@ -725,7 +851,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function updateSummaryService() {
-        const opt = serviceSelect.options[serviceSelect.selectedIndex];
+        const hasService = Boolean(serviceSelect.value && Number(serviceSelect.value) > 0);
+        const opt = hasService ? serviceSelect.options[serviceSelect.selectedIndex] : null;
+        if (!hasService || !opt) {
+            summaryService.textContent = 'ยังไม่ได้เลือกบริการ';
+            summaryCategory.textContent = 'กรุณาเลือกประเภทบริการด้านซ้าย';
+            if (summaryServicePhotoWrap && summaryServicePhotoImg) {
+                summaryServicePhotoImg.src = '';
+                summaryServicePhotoWrap.classList.add('d-none');
+            }
+            if (summaryServiceIconImg) {
+                summaryServiceIconImg.src = '';
+                summaryServiceIconImg.classList.add('d-none');
+            }
+            serviceScheduleNote.innerHTML = '';
+            screeningCard.classList.add('d-none');
+            summaryScreenRow.classList.add('d-none');
+            updateSubmitState();
+            return;
+        }
         summaryService.textContent = opt.dataset.name || '-';
         summaryCategory.textContent = (opt.dataset.cat || '') + ' (' + (opt.dataset.duration || '') + ' นาที)';
         const photoUrl = (opt.dataset.photo || '').trim();
@@ -769,7 +913,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const serviceId = serviceSelect.value;
         const dateVal = dateInput.value;
-        if (!serviceId || !dateVal) return;
+        if (!serviceId) {
+            openDaysGuideBox.classList.add('d-none');
+            quickDateChips.innerHTML = '';
+            dayInfoBadge.textContent = 'รอเลือกบริการ';
+            if (!dateVal) {
+                summaryDate.textContent = 'ยังไม่ได้เลือกวันที่';
+            }
+            slotsContainer.innerHTML = `
+                <div class="col-12">
+                    <div class="empty-state py-4 px-3">
+                        <div class="empty-state-icon"><i class="bi bi-grid-1x2"></i></div>
+                        <div class="fw-bold text-navy mb-1">กรุณาเลือกประเภทบริการด้านบนก่อน</div>
+                        <p class="small text-secondary mb-0">คลิกเลือกบริการที่ต้องการจากกล่องบริการด้านบน เพื่อแสดงวันเปิดจองและรอบเวลาว่าง</p>
+                    </div>
+                </div>`;
+            return;
+        }
+
+        if (!dateVal) {
+            summaryDate.textContent = 'ยังไม่ได้เลือกวันที่';
+            dayInfoBadge.textContent = 'ยังไม่ได้เลือกวันที่';
+            try {
+                const guideDate = <?= json_encode(date('Y-m-d')) ?>;
+                const resGuide = await fetch(`${apiSlotsUrl}?service_id=${encodeURIComponent(serviceId)}&date=${encodeURIComponent(guideDate)}`);
+                const guideData = await resGuide.json();
+                if (guideData && guideData.ok) {
+                    renderOpenDaysGuide(guideData, '');
+                }
+            } catch (e) {}
+            slotsContainer.innerHTML = `
+                <div class="col-12">
+                    <div class="empty-state py-4 px-3">
+                        <div class="empty-state-icon"><i class="bi bi-calendar2-week"></i></div>
+                        <div class="fw-bold text-navy mb-1">กรุณาเลือกวันที่ที่ต้องการรับบริการ</div>
+                        <p class="small text-secondary mb-0">เลือกวันที่จากช่องปฏิทินหรือปุ่มวันที่เปิดจองด้านบน เพื่อแสดงรอบเวลาที่เปิดรับ</p>
+                    </div>
+                </div>`;
+            return;
+        }
 
         try {
             const res = await fetch(`${apiSlotsUrl}?service_id=${encodeURIComponent(serviceId)}&date=${encodeURIComponent(dateVal)}`);
@@ -854,7 +1036,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 `;
 
                 if (!slot.is_full) {
+                    card.title = 'คลิกเพื่อเลือกรอบเวลานี้ หรือคลิกซ้ำเพื่อยกเลิก';
                     const selectThisSlot = () => {
+                        if (card.classList.contains('selected')) {
+                            card.classList.remove('selected');
+                            scheduleIdInput.value = '';
+                            summarySlot.textContent = 'ยังไม่ได้เลือกรอบเวลา';
+                            updateSubmitState();
+                            return;
+                        }
                         document.querySelectorAll('.slot-option').forEach(el => el.classList.remove('selected'));
                         card.classList.add('selected');
                         scheduleIdInput.value = slot.schedule_id;
@@ -875,6 +1065,27 @@ document.addEventListener('DOMContentLoaded', () => {
             slotsContainer.innerHTML = '<div class="col-12"><div class="alert bg-red-soft text-red border-0 mb-0 small">เกิดข้อผิดพลาดในการโหลดรอบเวลา</div></div>';
         }
     }
+
+    const servicePickerCards = Array.from(document.querySelectorAll('.js-svc-picker-card'));
+    servicePickerCards.forEach(card => {
+        card.addEventListener('click', () => {
+            const sid = card.dataset.serviceId || '';
+            if (!sid) return;
+            const willDeselect = (serviceSelect.value === sid && card.classList.contains('is-selected'));
+            serviceSelect.value = willDeselect ? '' : sid;
+            servicePickerCards.forEach(c => {
+                const match = !willDeselect && (c === card);
+                c.classList.toggle('is-selected', match);
+                c.setAttribute('aria-checked', match ? 'true' : 'false');
+            });
+            loadSlots();
+        });
+    });
+
+    document.getElementById('clearDateBtn')?.addEventListener('click', () => {
+        dateInput.value = '';
+        loadSlots();
+    });
 
     serviceSelect.addEventListener('change', loadSlots);
     dateInput.addEventListener('change', loadSlots);
@@ -1003,6 +1214,12 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const hasService = Boolean(serviceSelect.value && Number(serviceSelect.value) > 0);
+        if (!hasService) {
+            showStatusError('กรุณาเลือกประเภทบริการที่ต้องการจองก่อนกดยืนยัน');
+            bsmOverlay.classList.add('is-open');
+            return;
+        }
         const hasSlot = Boolean(scheduleIdInput.value && Number(scheduleIdInput.value) > 0);
         if (!hasSlot) {
             showStatusError('กรุณาเลือกรอบเวลาที่ต้องการจองก่อนกดยืนยัน');
