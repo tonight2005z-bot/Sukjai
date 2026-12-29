@@ -13,24 +13,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string)($_POST['action'] ?? 'save');
 
     if ($action === 'reset_logo') {
-        if (!empty($settings['logo_path'])) {
-            $oldAbs = __DIR__ . '/../' . ltrim($settings['logo_path'], '/');
-            if (is_file($oldAbs)) {
-                @unlink($oldAbs);
-            }
-        }
+        deleteStoredAsset($pdo, $settings['logo_path'] ?? null);
         $pdo->prepare('UPDATE site_settings SET logo_path = NULL, updated_by = ? WHERE id = 1')->execute([(int)$actor['id']]);
         setFlash('info', 'รีเซ็ตกลับไปใช้โลโก้เริ่มต้นเรียบร้อยแล้ว');
         redirect('admin/site_settings.php');
     }
 
     if ($action === 'reset_all') {
-        if (!empty($settings['logo_path'])) {
-            $oldAbs = __DIR__ . '/../' . ltrim($settings['logo_path'], '/');
-            if (is_file($oldAbs)) {
-                @unlink($oldAbs);
-            }
-        }
+        deleteStoredAsset($pdo, $settings['logo_path'] ?? null);
         $pdo->prepare('UPDATE site_settings SET app_name = ?, app_subtitle = ?, app_full_title = ?, logo_path = NULL, updated_by = ? WHERE id = 1')
             ->execute([
                 'สุขใจใกล้บ้าน',
@@ -53,35 +43,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $newLogoPath = $settings['logo_path'];
 
     if (!empty($_FILES['logo_file']['name'])) {
-        $file = $_FILES['logo_file'];
-        if ($file['error'] !== UPLOAD_ERR_OK) {
-            $errors[] = 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์โลโก้';
-        } elseif ($file['size'] > 2 * 1024 * 1024) {
-            $errors[] = 'ขนาดไฟล์โลโก้ต้องไม่เกิน 2 MB';
+        $saveRes = saveUploadedImageToDb(
+            $pdo,
+            'site_logo',
+            $_FILES['logo_file'],
+            2 * 1024 * 1024,
+            ['png', 'jpg', 'jpeg', 'webp', 'svg'],
+            (int)$actor['id']
+        );
+        if (!empty($saveRes['ok'])) {
+            deleteStoredAsset($pdo, $settings['logo_path'] ?? null);
+            $newLogoPath = (string)$saveRes['stored_path'];
         } else {
-            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-            $allowedExt = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
-            if (!in_array($ext, $allowedExt, true)) {
-                $errors[] = 'รองรับเฉพาะไฟล์ภาพ PNG, JPG, WEBP หรือ SVG เท่านั้น';
-            } else {
-                $uploadDir = __DIR__ . '/../assets/img/uploads';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0755, true);
-                }
-                $newName = 'logo_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
-                $destAbs = $uploadDir . '/' . $newName;
-                if (move_uploaded_file($file['tmp_name'], $destAbs)) {
-                    if (!empty($settings['logo_path'])) {
-                        $oldAbs = __DIR__ . '/../' . ltrim($settings['logo_path'], '/');
-                        if (is_file($oldAbs)) {
-                            @unlink($oldAbs);
-                        }
-                    }
-                    $newLogoPath = 'assets/img/uploads/' . $newName;
-                } else {
-                    $errors[] = 'ไม่สามารถบันทึกไฟล์โลโก้ได้';
-                }
-            }
+            $errors[] = (string)($saveRes['error'] ?? 'ไม่สามารถบันทึกไฟล์โลโก้ได้');
         }
     }
 
@@ -193,8 +167,9 @@ require_once __DIR__ . '/../includes/header.php';
                 <i class="bi bi-eye text-gold me-2"></i>ตัวอย่างแถบเมนูด้านบน
             </h2>
             <div class="p-3 rounded-3 bg-navy text-white d-flex align-items-center gap-2 mb-3" style="border-bottom: 3px solid var(--sk-gold);">
-                <?php if (!empty($settings['logo_path']) && is_file(__DIR__ . '/../' . ltrim($settings['logo_path'], '/'))): ?>
-                    <img src="<?= e(baseUrl($settings['logo_path'])) ?>" alt="โลโก้" class="brand-logo-img" id="previewLogoImg">
+                <?php $previewLogoUrl = siteLogoUrl($pdo, $settings['logo_path'] ?? null); ?>
+                <?php if ($previewLogoUrl !== null): ?>
+                    <img src="<?= e($previewLogoUrl) ?>" alt="โลโก้" class="brand-logo-img" id="previewLogoImg">
                 <?php else: ?>
                     <span class="bg-gold rounded-3 p-2 d-inline-flex align-items-center justify-content-center" style="width:40px;height:40px;">
                         <i class="bi bi-heart-pulse-fill fs-5 text-navy"></i>

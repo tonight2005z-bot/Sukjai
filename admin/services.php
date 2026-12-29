@@ -9,17 +9,6 @@ ensureCategoryIconTable($pdo);
 
 $allCategories = ['ห้องเครื่องออกกำลังกาย', 'ห้องกายภาพบำบัด', 'ตู้อบสมุนไพร'];
 
-function deleteUploadedServiceImage(?string $relPath): void
-{
-    if (!$relPath || !str_starts_with(ltrim($relPath, '/'), 'assets/img/uploads/')) {
-        return;
-    }
-    $abs = __DIR__ . '/../' . ltrim($relPath, '/');
-    if (is_file($abs)) {
-        @unlink($abs);
-    }
-}
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $action = (string)($_POST['action'] ?? '');
@@ -37,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $oldPath = $oldStmt->fetchColumn() ?: null;
 
         if ($resetCatIcon) {
-            deleteUploadedServiceImage($oldPath);
+            deleteStoredAsset($pdo, $oldPath ?: null);
             $pdo->prepare('DELETE FROM service_category_icons WHERE category = ?')->execute([$cat]);
             setFlash('info', "รีเซ็ตไอคอนโซน \"{$cat}\" กลับเป็นค่าเริ่มต้นเรียบร้อยแล้ว");
             redirect('admin/services.php#zoneIconsSection');
@@ -48,34 +37,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin/services.php#zoneIconsSection');
         }
 
-        $cf = $_FILES['category_icon_file'];
-        $cext = strtolower(pathinfo($cf['name'], PATHINFO_EXTENSION));
-        $allowedExt = ['png', 'jpg', 'jpeg', 'webp'];
-        if ($cf['error'] !== UPLOAD_ERR_OK) {
-            setFlash('danger', 'เกิดข้อผิดพลาดในการอัปโหลดไอคอนโซน');
-        } elseif ($cf['size'] > 2 * 1024 * 1024) {
-            setFlash('danger', 'ขนาดไฟล์ไอคอนต้องไม่เกิน 2 MB');
-        } elseif (!in_array($cext, $allowedExt, true) || @getimagesize($cf['tmp_name']) === false) {
-            setFlash('danger', 'รองรับเฉพาะไฟล์ PNG, JPG, JPEG หรือ WEBP เท่านั้น');
+        $saveRes = saveUploadedImageToDb(
+            $pdo,
+            'zone_icon',
+            $_FILES['category_icon_file'],
+            2 * 1024 * 1024,
+            ['png', 'jpg', 'jpeg', 'webp'],
+            (int)$actor['id']
+        );
+        if (!empty($saveRes['ok'])) {
+            deleteStoredAsset($pdo, $oldPath ?: null);
+            $rel = (string)$saveRes['stored_path'];
+            $pdo->prepare('
+                INSERT INTO service_category_icons (category, icon_image_path, updated_by)
+                VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE icon_image_path = VALUES(icon_image_path), updated_by = VALUES(updated_by)
+            ')->execute([$cat, $rel, (int)$actor['id']]);
+            setFlash('success', "เปลี่ยนไอคอนโซน \"{$cat}\" เรียบร้อยแล้ว");
         } else {
-            $uploadDir = __DIR__ . '/../assets/img/uploads';
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
-            $newName = 'zone_icon_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $cext;
-            $destAbs = $uploadDir . '/' . $newName;
-            if (move_uploaded_file($cf['tmp_name'], $destAbs)) {
-                deleteUploadedServiceImage($oldPath);
-                $rel = 'assets/img/uploads/' . $newName;
-                $pdo->prepare('
-                    INSERT INTO service_category_icons (category, icon_image_path, updated_by)
-                    VALUES (?, ?, ?)
-                    ON DUPLICATE KEY UPDATE icon_image_path = VALUES(icon_image_path), updated_by = VALUES(updated_by)
-                ')->execute([$cat, $rel, (int)$actor['id']]);
-                setFlash('success', "เปลี่ยนไอคอนโซน \"{$cat}\" เรียบร้อยแล้ว");
-            } else {
-                setFlash('danger', 'ไม่สามารถบันทึกไฟล์ไอคอนได้');
-            }
+            setFlash('danger', (string)($saveRes['error'] ?? 'ไม่สามารถบันทึกไฟล์ไอคอนได้'));
         }
         redirect('admin/services.php#zoneIconsSection');
     }
@@ -115,85 +95,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $uploadedNewIconFile = false;
 
         if (!empty($_FILES['service_image']['name'])) {
-            $file = $_FILES['service_image'];
-            if ($file['error'] !== UPLOAD_ERR_OK) {
-                $uploadError = 'เกิดข้อผิดพลาดในการอัปโหลดรูปภาพบริการ';
-            } elseif ($file['size'] > 4 * 1024 * 1024) {
-                $uploadError = 'ขนาดไฟล์รูปภาพต้องไม่เกิน 4 MB';
+            $prefix = $id > 0 ? 'service_' . $id : 'service_new';
+            $saveImg = saveUploadedImageToDb(
+                $pdo,
+                $prefix,
+                $_FILES['service_image'],
+                4 * 1024 * 1024,
+                ['png', 'jpg', 'jpeg', 'webp'],
+                (int)$actor['id']
+            );
+            if (!empty($saveImg['ok'])) {
+                $newImagePath = (string)$saveImg['stored_path'];
+                $uploadedNewFile = true;
             } else {
-                $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                $allowedExt = ['png', 'jpg', 'jpeg', 'webp'];
-                if (!in_array($ext, $allowedExt, true) || @getimagesize($file['tmp_name']) === false) {
-                    $uploadError = 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG, JPEG หรือ WEBP ที่ถูกต้องเท่านั้น';
-                } else {
-                    $uploadDir = __DIR__ . '/../assets/img/uploads';
-                    if (!is_dir($uploadDir)) {
-                        mkdir($uploadDir, 0755, true);
-                    }
-                    $prefix = $id > 0 ? 'service_' . $id : 'service_new';
-                    $newName = $prefix . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
-                    $destAbs = $uploadDir . '/' . $newName;
-                    if (move_uploaded_file($file['tmp_name'], $destAbs)) {
-                        $newImagePath = 'assets/img/uploads/' . $newName;
-                        $uploadedNewFile = true;
-                    } else {
-                        $uploadError = 'ไม่สามารถบันทึกรูปภาพบริการลงเซิร์ฟเวอร์ได้';
-                    }
-                }
+                $uploadError = (string)($saveImg['error'] ?? 'ไม่สามารถบันทึกรูปภาพบริการได้');
             }
         }
 
         if ($uploadError === null && !empty($_FILES['service_icon_file']['name'])) {
-            $ifile = $_FILES['service_icon_file'];
-            if ($ifile['error'] !== UPLOAD_ERR_OK) {
-                $uploadError = 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์ไอคอน';
-            } elseif ($ifile['size'] > 2 * 1024 * 1024) {
-                $uploadError = 'ขนาดไฟล์ไอคอนต้องไม่เกิน 2 MB';
+            $iprefix = $id > 0 ? 'service_icon_' . $id : 'service_icon_new';
+            $saveIco = saveUploadedImageToDb(
+                $pdo,
+                $iprefix,
+                $_FILES['service_icon_file'],
+                2 * 1024 * 1024,
+                ['png', 'jpg', 'jpeg', 'webp'],
+                (int)$actor['id']
+            );
+            if (!empty($saveIco['ok'])) {
+                $newIconPath = (string)$saveIco['stored_path'];
+                $uploadedNewIconFile = true;
             } else {
-                $iext = strtolower(pathinfo($ifile['name'], PATHINFO_EXTENSION));
-                $allowedExt = ['png', 'jpg', 'jpeg', 'webp'];
-                if (!in_array($iext, $allowedExt, true) || @getimagesize($ifile['tmp_name']) === false) {
-                    $uploadError = 'ไฟล์ไอคอนรองรับเฉพาะ PNG, JPG, JPEG หรือ WEBP เท่านั้น';
-                } else {
-                    $uploadDir = __DIR__ . '/../assets/img/uploads';
-                    if (!is_dir($uploadDir)) {
-                        mkdir($uploadDir, 0755, true);
-                    }
-                    $iprefix = $id > 0 ? 'service_icon_' . $id : 'service_icon_new';
-                    $inewName = $iprefix . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $iext;
-                    $idestAbs = $uploadDir . '/' . $inewName;
-                    if (move_uploaded_file($ifile['tmp_name'], $idestAbs)) {
-                        $newIconPath = 'assets/img/uploads/' . $inewName;
-                        $uploadedNewIconFile = true;
-                    } else {
-                        $uploadError = 'ไม่สามารถบันทึกไฟล์ไอคอนลงเซิร์ฟเวอร์ได้';
-                    }
-                }
+                $uploadError = (string)($saveIco['error'] ?? 'ไม่สามารถบันทึกไฟล์ไอคอนได้');
             }
         }
 
         if ($name === '' || $desc === '') {
             if ($uploadedNewFile) {
-                deleteUploadedServiceImage($newImagePath);
+                deleteStoredAsset($pdo, $newImagePath);
             }
             if ($uploadedNewIconFile) {
-                deleteUploadedServiceImage($newIconPath);
+                deleteStoredAsset($pdo, $newIconPath);
             }
             setFlash('danger', 'กรุณากรอกชื่อบริการและรายละเอียด');
         } elseif ($uploadError !== null) {
             if ($uploadedNewFile) {
-                deleteUploadedServiceImage($newImagePath);
+                deleteStoredAsset($pdo, $newImagePath);
             }
             if ($uploadedNewIconFile) {
-                deleteUploadedServiceImage($newIconPath);
+                deleteStoredAsset($pdo, $newIconPath);
             }
             setFlash('danger', $uploadError);
         } elseif ($id > 0) {
             if ($uploadedNewFile || $resetImage) {
-                deleteUploadedServiceImage($existingImagePath);
+                deleteStoredAsset($pdo, $existingImagePath);
             }
             if ($uploadedNewIconFile || $resetIcon) {
-                deleteUploadedServiceImage($existingIconPath);
+                deleteStoredAsset($pdo, $existingIconPath);
             }
             $upd = $pdo->prepare('
                 UPDATE services
@@ -220,8 +178,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $curStmt->execute([$id]);
             $oldRow = $curStmt->fetch();
             $pdo->prepare('DELETE FROM services WHERE id = ?')->execute([$id]);
-            deleteUploadedServiceImage($oldRow['image_path'] ?? null);
-            deleteUploadedServiceImage($oldRow['icon_image_path'] ?? null);
+            deleteStoredAsset($pdo, $oldRow['image_path'] ?? null);
+            deleteStoredAsset($pdo, $oldRow['icon_image_path'] ?? null);
             setFlash('info', 'ลบบริการเรียบร้อยแล้ว');
         }
         redirect('admin/services.php');

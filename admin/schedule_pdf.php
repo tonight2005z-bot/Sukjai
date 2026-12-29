@@ -56,7 +56,8 @@ foreach ($schedulesRaw as $r) {
 
 $maxDayCol = $hasWeekend ? 7 : 5;
 $autoprint = isset($_GET['autoprint']) && $_GET['autoprint'] === '1';
-$hasCustomLogo = !empty($siteSettings['logo_path']) && is_file(__DIR__ . '/../' . ltrim($siteSettings['logo_path'], '/'));
+$customLogoUrl = siteLogoUrl($pdo, $siteSettings['logo_path'] ?? null);
+$hasCustomLogo = $customLogoUrl !== null;
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -228,7 +229,7 @@ $hasCustomLogo = !empty($siteSettings['logo_path']) && is_file(__DIR__ . '/../' 
     <div class="pdf-title-box d-flex justify-content-between align-items-center gap-3">
         <div class="d-flex align-items-center gap-3">
             <?php if ($hasCustomLogo): ?>
-                <img src="<?= e(baseUrl($siteSettings['logo_path'])) ?>" alt="โลโก้" style="height:54px;width:54px;object-fit:contain;">
+                <img src="<?= e($customLogoUrl) ?>" alt="โลโก้" style="height:54px;width:54px;object-fit:contain;">
             <?php else: ?>
                 <div class="rounded-3 d-inline-flex align-items-center justify-content-center" style="width:52px;height:52px;background:#0B2D5C;color:#D4AF37;">
                     <i class="bi bi-heart-pulse-fill fs-3"></i>
