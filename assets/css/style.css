@@ -757,6 +757,7 @@ main.sk-container {
     .footer-sk,
     .sk-chat-widget,
     .sk-toast-alert,
+    .sk-flash-toast-wrap,
     .btn,
     form.filter-form {
         display: none !important;
@@ -821,7 +822,8 @@ main.sk-container {
     body.printing-ticket .navbar,
     body.printing-ticket .footer-sk,
     body.printing-ticket .sk-chat-widget,
-    body.printing-ticket .sk-toast-alert {
+    body.printing-ticket .sk-toast-alert,
+    body.printing-ticket .sk-flash-toast-wrap {
         display: none !important;
     }
     body.printing-ticket #ticketModal {
@@ -3150,6 +3152,146 @@ body.sk-login-page .footer-sk {
     }
     .sk-reg-section {
         padding: 1rem 0.9rem 1.1rem;
+    }
+}
+
+/* =========================================================================
+   Floating Flash Toast Notification (Zero Layout Space / Non-Intrusive)
+   ========================================================================= */
+.sk-flash-toast-wrap {
+    position: fixed;
+    top: 78px;
+    right: 20px;
+    z-index: 1095;
+    width: min(410px, calc(100vw - 24px));
+    pointer-events: none;
+}
+.sk-flash-toast {
+    pointer-events: auto;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 0.72rem;
+    padding: 0.8rem 0.95rem 0.88rem;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #0F172A;
+    border: 1px solid #DCE4EE;
+    border-left: 5px solid var(--sk-navy);
+    box-shadow: 0 14px 34px rgba(11, 45, 92, 0.18), 0 4px 12px rgba(11, 45, 92, 0.08);
+    animation: skFlashSlideIn 260ms var(--sk-ease);
+    transition: opacity 220ms ease, transform 220ms ease;
+}
+.sk-flash-toast.is-closing {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+}
+.sk-flash-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 0.95rem;
+}
+.sk-flash-body {
+    flex: 1 1 auto;
+    font-size: 0.88rem;
+    font-weight: 500;
+    line-height: 1.4;
+    word-break: break-word;
+}
+.sk-flash-close {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    opacity: 0.65;
+}
+.sk-flash-close:hover {
+    opacity: 1;
+}
+.sk-flash-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    transform-origin: left center;
+    animation: skFlashTimer 5s linear forwards;
+}
+.sk-flash-toast:hover .sk-flash-progress {
+    animation-play-state: paused;
+}
+
+.sk-flash-toast.is-success {
+    border-left-color: #16A34A;
+}
+.sk-flash-toast.is-success .sk-flash-icon {
+    background: #DCFCE7;
+    color: #15803D;
+}
+.sk-flash-toast.is-success .sk-flash-progress {
+    background: #22C55E;
+}
+
+.sk-flash-toast.is-info {
+    border-left-color: #0284C7;
+}
+.sk-flash-toast.is-info .sk-flash-icon {
+    background: #E0F2FE;
+    color: #0369A1;
+}
+.sk-flash-toast.is-info .sk-flash-progress {
+    background: #0EA5E9;
+}
+
+.sk-flash-toast.is-warning {
+    border-left-color: #D97706;
+}
+.sk-flash-toast.is-warning .sk-flash-icon {
+    background: #FEF3C7;
+    color: #B45309;
+}
+.sk-flash-toast.is-warning .sk-flash-progress {
+    background: var(--sk-gold);
+}
+
+.sk-flash-toast.is-danger {
+    border-left-color: #DC2626;
+}
+.sk-flash-toast.is-danger .sk-flash-icon {
+    background: #FEE2E2;
+    color: #B91C1C;
+}
+.sk-flash-toast.is-danger .sk-flash-progress {
+    background: #EF4444;
+}
+
+@keyframes skFlashSlideIn {
+    from {
+        opacity: 0;
+        transform: translate3d(18px, -8px, 0) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+@keyframes skFlashTimer {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
+@media (max-width: 575.98px) {
+    .sk-flash-toast-wrap {
+        top: 68px;
+        right: 12px;
+        left: 12px;
+        width: auto;
     }
 }
 
