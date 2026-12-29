@@ -5,10 +5,63 @@ require_once __DIR__ . '/../config/helpers.php';
 $user = requireLogin();
 $pdo = getPDO();
 ensureLineTables($pdo);
+ensureUserAvatarColumn($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $action = (string)($_POST['action'] ?? 'save_profile');
+
+    if ($action === 'upload_avatar') {
+        $isAjax = ($_POST['ajax'] ?? '') === '1';
+        if (empty($_FILES['avatar_file']['name'])) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'message' => 'กรุณาเลือกรูปโปรไฟล์ที่ต้องการอัปโหลด'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            setFlash('warning', 'กรุณาเลือกรูปโปรไฟล์ที่ต้องการอัปโหลด');
+            redirect('user/profile.php');
+        }
+
+        $saveRes = saveUploadedImageToDb(
+            $pdo,
+            'avatar_' . (int)$user['id'],
+            $_FILES['avatar_file'],
+            2 * 1024 * 1024,
+            ['png', 'jpg', 'jpeg', 'webp'],
+            (int)$user['id']
+        );
+
+        if (!empty($saveRes['ok'])) {
+            deleteStoredAsset($pdo, $user['avatar_path'] ?? null);
+            $newAvatarPath = (string)$saveRes['stored_path'];
+            $pdo->prepare('UPDATE users SET avatar_path = ? WHERE id = ?')->execute([$newAvatarPath, (int)$user['id']]);
+            setFlash('success', 'อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว');
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        } else {
+            $errMsg = (string)($saveRes['error'] ?? 'ไม่สามารถบันทึกรูปโปรไฟล์ได้');
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'message' => $errMsg], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            setFlash('danger', $errMsg);
+        }
+        redirect('user/profile.php');
+    }
+
+    if ($action === 'reset_avatar') {
+        deleteStoredAsset($pdo, $user['avatar_path'] ?? null);
+        $pdo->prepare('UPDATE users SET avatar_path = NULL WHERE id = ?')->execute([(int)$user['id']]);
+        setFlash('info', 'เปลี่ยนกลับไปใช้รูปโปรไฟล์เริ่มต้นตามเพศเรียบร้อยแล้ว');
+        redirect('user/profile.php');
+    }
 
     if ($action === 'generate_line_code') {
         $tokenData = lineGenerateLinkToken($pdo, (int)$user['id'], 15);
@@ -72,6 +125,14 @@ $logStmt = $pdo->prepare('
 $logStmt->execute([(int)$user['id']]);
 $recentLineLogs = $logStmt->fetchAll();
 
+$hasCustomAvatar = userHasCustomAvatar($pdo, $user);
+$profileAvatarUrl = userAvatarUrl($pdo, $user);
+$genderAvatarMap = [
+    'ชาย' => defaultGenderAvatarUrl('ชาย'),
+    'หญิง' => defaultGenderAvatarUrl('หญิง'),
+    'อื่นๆ' => defaultGenderAvatarUrl('อื่นๆ'),
+];
+
 $pageTitle = 'ข้อมูลส่วนตัว';
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -80,17 +141,37 @@ require_once __DIR__ . '/../includes/header.php';
     <div class="col-lg-8 animate-in">
         <div class="card-sk p-4 p-md-5" style="border-top: 4px solid var(--sk-navy);">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-4 pb-3 border-bottom">
-                <div class="d-flex align-items-center gap-3">
-                    <div class="service-icon-box bg-navy-soft text-navy">
-                        <i class="bi bi-person-lines-fill"></i>
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <div class="sk-avatar-edit-wrap" id="avatarTriggerWrap" role="button" tabindex="0" title="คลิกเพื่อเปลี่ยนและปรับขนาดรูปโปรไฟล์">
+                        <img src="<?= e($profileAvatarUrl) ?>" alt="รูปโปรไฟล์ของ <?= e($user['full_name']) ?>" class="sk-avatar sk-avatar-lg" id="profileAvatarPreview">
+                        <span class="sk-avatar-cam-btn"><i class="bi bi-camera-fill"></i></span>
                     </div>
                     <div>
                         <h1 class="h4 fw-bold text-navy mb-1">ข้อมูลส่วนตัวและการเชื่อมต่อ LINE</h1>
-                        <p class="small text-secondary mb-0">
+                        <p class="small text-secondary mb-2">
                             บทบาท: <strong class="text-navy"><?= e(roleLabel($user['role'])) ?></strong>
                             <span class="mx-2">|</span>
                             ชื่อผู้ใช้: <code class="font-mono text-navy"><?= e($user['username']) ?></code>
+                            <span class="mx-2">|</span>
+                            <span class="badge <?= $hasCustomAvatar ? 'bg-info-subtle text-info-emphasis' : 'bg-navy-soft text-navy' ?>" id="avatarTypeBadge">
+                                <?= $hasCustomAvatar ? 'รูปโปรไฟล์กำหนดเอง' : 'รูปเริ่มต้นตามเพศ (' . e($user['gender'] ?: 'อื่นๆ') . ')' ?>
+                            </span>
                         </p>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <input type="file" id="avatarFileInput" accept="image/png,image/jpeg,image/webp" class="d-none">
+                            <button type="button" class="btn btn-sm btn-sk" id="changeAvatarBtn">
+                                <i class="bi bi-image me-1"></i>เปลี่ยน / ปรับขนาดรูปโปรไฟล์
+                            </button>
+                            <?php if ($hasCustomAvatar): ?>
+                                <form method="post" class="d-inline m-0" onsubmit="return confirm('ต้องการเปลี่ยนกลับไปใช้รูปโปรไฟล์เริ่มต้นตามเพศใช่หรือไม่?');">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="action" value="reset_avatar">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>ใช้รูปเริ่มต้นตามเพศ
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
                     </div>
                 </div>
                 <?php if ($user['role'] === 'admin'): ?>
@@ -314,6 +395,58 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
+<!-- Modal ปรับขนาดและจัดตำแหน่งรูปโปรไฟล์ -->
+<div class="modal fade" id="avatarCropModal" tabindex="-1" aria-labelledby="avatarCropTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom bg-navy text-white rounded-top-4">
+                <h5 class="modal-title fw-bold" id="avatarCropTitle">
+                    <i class="bi bi-crop text-gold me-2"></i>ปรับขนาดและจัดตำแหน่งรูปโปรไฟล์
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
+            </div>
+            <div class="modal-body p-4 text-center">
+                <div class="sk-crop-stage mb-3" id="avatarCropStage" title="ลากเพื่อจัดตำแหน่งรูปภาพ หรือเลื่อนลูกกลิ้งเมาส์เพื่อซูม">
+                    <canvas id="avatarCropCanvas" width="260" height="260"></canvas>
+                    <div class="sk-crop-ring"></div>
+                </div>
+                <p class="small text-secondary mb-3">
+                    <i class="bi bi-arrows-move me-1"></i>ลากที่รูปเพื่อจัดตำแหน่งให้อยู่ในวงกลม และเลื่อนแถบด้านล่างเพื่อย่อ-ขยายรูป
+                </p>
+
+                <div class="d-flex align-items-center gap-2 mb-2 px-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarZoomOutBtn" title="ย่อรูป">
+                        <i class="bi bi-zoom-out"></i>
+                    </button>
+                    <input type="range" class="form-range flex-grow-1" id="avatarZoomRange" min="1" max="3.5" step="0.02" value="1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarZoomInBtn" title="ขยายรูป">
+                        <i class="bi bi-zoom-in"></i>
+                    </button>
+                    <span class="badge bg-navy-soft text-navy font-mono" id="avatarZoomLabel" style="min-width:52px;">100%</span>
+                </div>
+
+                <div id="avatarCropError" class="alert alert-danger py-2 px-3 small rounded-3 mt-2 mb-0 d-none"></div>
+            </div>
+            <div class="modal-footer border-top justify-content-between flex-wrap gap-2">
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-sk" id="avatarPickAnotherBtn">
+                        <i class="bi bi-folder2-open me-1"></i>เลือกรูปอื่น
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarResetViewBtn">
+                        <i class="bi bi-aspect-ratio me-1"></i>จัดกลาง
+                    </button>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="button" class="btn btn-sk px-3" id="saveCroppedAvatarBtn">
+                        <i class="bi bi-check2-circle me-1"></i>บันทึกรูปโปรไฟล์
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const copyBtn = document.getElementById('copyLineCodeBtn');
@@ -331,6 +464,266 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
     }
+
+    // อัปเดตตัวอย่างรูปโปรไฟล์เริ่มต้นตามเพศทันทีเมื่อยังไม่ได้ตั้งรูปเอง
+    const hasCustomAvatar = <?= $hasCustomAvatar ? 'true' : 'false' ?>;
+    const genderAvatarMap = <?= json_encode($genderAvatarMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    const pfGender = document.getElementById('pfGender');
+    const profileAvatarPreview = document.getElementById('profileAvatarPreview');
+    const avatarTypeBadge = document.getElementById('avatarTypeBadge');
+    if (pfGender && profileAvatarPreview && !hasCustomAvatar) {
+        pfGender.addEventListener('change', function () {
+            const g = pfGender.value || 'อื่นๆ';
+            if (genderAvatarMap[g]) {
+                profileAvatarPreview.src = genderAvatarMap[g];
+            }
+            if (avatarTypeBadge) {
+                avatarTypeBadge.textContent = 'รูปเริ่มต้นตามเพศ (' + g + ')';
+            }
+        });
+    }
+
+    // ระบบเลือก ย่อ-ขยาย และจัดตำแหน่งรูปโปรไฟล์ (HTML5 Canvas)
+    const fileInput = document.getElementById('avatarFileInput');
+    const triggerWrap = document.getElementById('avatarTriggerWrap');
+    const changeBtn = document.getElementById('changeAvatarBtn');
+    const cropModalEl = document.getElementById('avatarCropModal');
+    const cropCanvas = document.getElementById('avatarCropCanvas');
+    const cropStage = document.getElementById('avatarCropStage');
+    const zoomRange = document.getElementById('avatarZoomRange');
+    const zoomOutBtn = document.getElementById('avatarZoomOutBtn');
+    const zoomInBtn = document.getElementById('avatarZoomInBtn');
+    const zoomLabel = document.getElementById('avatarZoomLabel');
+    const pickAnotherBtn = document.getElementById('avatarPickAnotherBtn');
+    const resetViewBtn = document.getElementById('avatarResetViewBtn');
+    const saveBtn = document.getElementById('saveCroppedAvatarBtn');
+    const cropErrEl = document.getElementById('avatarCropError');
+
+    if (!fileInput || !cropModalEl || !cropCanvas || typeof bootstrap === 'undefined') return;
+
+    const cropModal = new bootstrap.Modal(cropModalEl);
+    const ctx = cropCanvas.getContext('2d');
+    const VIEW_SIZE = 260;
+    const OUT_SIZE = 400;
+    const CSRF_TOKEN = <?= json_encode(csrfToken()) ?>;
+
+    let loadedImg = null;
+    let baseScale = 1;
+    let zoom = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startOffsetX = 0;
+    let startOffsetY = 0;
+
+    function showCropError(msg) {
+        if (!cropErrEl) return;
+        cropErrEl.textContent = msg;
+        cropErrEl.classList.remove('d-none');
+    }
+    function clearCropError() {
+        if (!cropErrEl) return;
+        cropErrEl.textContent = '';
+        cropErrEl.classList.add('d-none');
+    }
+
+    function clampOffsets() {
+        if (!loadedImg) return;
+        const scale = baseScale * zoom;
+        const drawW = loadedImg.width * scale;
+        const drawH = loadedImg.height * scale;
+        const maxOffX = Math.max(0, (drawW - VIEW_SIZE) / 2);
+        const maxOffY = Math.max(0, (drawH - VIEW_SIZE) / 2);
+        offsetX = Math.max(-maxOffX, Math.min(maxOffX, offsetX));
+        offsetY = Math.max(-maxOffY, Math.min(maxOffY, offsetY));
+    }
+
+    function renderCropCanvas() {
+        ctx.clearRect(0, 0, VIEW_SIZE, VIEW_SIZE);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, 0, VIEW_SIZE, VIEW_SIZE);
+        if (!loadedImg) return;
+
+        clampOffsets();
+        const scale = baseScale * zoom;
+        const drawW = loadedImg.width * scale;
+        const drawH = loadedImg.height * scale;
+        const dx = (VIEW_SIZE - drawW) / 2 + offsetX;
+        const dy = (VIEW_SIZE - drawH) / 2 + offsetY;
+        ctx.drawImage(loadedImg, dx, dy, drawW, drawH);
+
+        if (zoomLabel) {
+            zoomLabel.textContent = Math.round(zoom * 100) + '%';
+        }
+        if (zoomRange) {
+            zoomRange.value = String(zoom);
+        }
+    }
+
+    function resetCropPosition() {
+        if (!loadedImg) return;
+        baseScale = Math.max(VIEW_SIZE / loadedImg.width, VIEW_SIZE / loadedImg.height);
+        zoom = 1;
+        offsetX = 0;
+        offsetY = 0;
+        renderCropCanvas();
+    }
+
+    function openPicker() {
+        fileInput.value = '';
+        fileInput.click();
+    }
+
+    triggerWrap?.addEventListener('click', openPicker);
+    triggerWrap?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openPicker();
+        }
+    });
+    changeBtn?.addEventListener('click', openPicker);
+    pickAnotherBtn?.addEventListener('click', openPicker);
+
+    fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        clearCropError();
+
+        const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!validTypes.includes(file.type)) {
+            alert('รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WEBP เท่านั้น');
+            return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+            alert('กรุณาเลือกรูปภาพขนาดไม่เกิน 10 MB');
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+                loadedImg = img;
+                resetCropPosition();
+                cropModal.show();
+            };
+            img.onerror = () => {
+                alert('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองเลือกไฟล์อื่น');
+            };
+            img.src = String(ev.target.result || '');
+        };
+        reader.readAsDataURL(file);
+    });
+
+    function setZoom(nextZoom) {
+        zoom = Math.max(1, Math.min(3.5, Number(nextZoom) || 1));
+        renderCropCanvas();
+    }
+
+    zoomRange?.addEventListener('input', () => setZoom(zoomRange.value));
+    zoomOutBtn?.addEventListener('click', () => setZoom(zoom - 0.15));
+    zoomInBtn?.addEventListener('click', () => setZoom(zoom + 0.15));
+    resetViewBtn?.addEventListener('click', resetCropPosition);
+
+    cropStage?.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const step = e.deltaY < 0 ? 0.12 : -0.12;
+        setZoom(zoom + step);
+    }, { passive: false });
+
+    function beginDrag(clientX, clientY) {
+        if (!loadedImg) return;
+        dragging = true;
+        dragStartX = clientX;
+        dragStartY = clientY;
+        startOffsetX = offsetX;
+        startOffsetY = offsetY;
+    }
+    function moveDrag(clientX, clientY) {
+        if (!dragging) return;
+        offsetX = startOffsetX + (clientX - dragStartX);
+        offsetY = startOffsetY + (clientY - dragStartY);
+        renderCropCanvas();
+    }
+    function endDrag() {
+        dragging = false;
+    }
+
+    cropStage?.addEventListener('mousedown', (e) => beginDrag(e.clientX, e.clientY));
+    window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+    window.addEventListener('mouseup', endDrag);
+
+    cropStage?.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            beginDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: true });
+    cropStage?.addEventListener('touchmove', (e) => {
+        if (dragging && e.touches.length === 1) {
+            e.preventDefault();
+            moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: false });
+    window.addEventListener('touchend', endDrag);
+
+    saveBtn?.addEventListener('click', () => {
+        if (!loadedImg) return;
+        clearCropError();
+        saveBtn.disabled = true;
+        const origHtml = saveBtn.innerHTML;
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กำลังบันทึก...';
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = OUT_SIZE;
+        outCanvas.height = OUT_SIZE;
+        const outCtx = outCanvas.getContext('2d');
+        const ratio = OUT_SIZE / VIEW_SIZE;
+        const scale = baseScale * zoom * ratio;
+        const drawW = loadedImg.width * scale;
+        const drawH = loadedImg.height * scale;
+        const dx = (OUT_SIZE - drawW) / 2 + offsetX * ratio;
+        const dy = (OUT_SIZE - drawH) / 2 + offsetY * ratio;
+
+        outCtx.fillStyle = '#FFFFFF';
+        outCtx.fillRect(0, 0, OUT_SIZE, OUT_SIZE);
+        outCtx.drawImage(loadedImg, dx, dy, drawW, drawH);
+
+        outCanvas.toBlob(async (blob) => {
+            if (!blob) {
+                showCropError('ไม่สามารถแปลงไฟล์รูปภาพได้');
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = origHtml;
+                return;
+            }
+            const fd = new FormData();
+            fd.append('csrf_token', CSRF_TOKEN);
+            fd.append('action', 'upload_avatar');
+            fd.append('ajax', '1');
+            fd.append('avatar_file', blob, 'avatar.png');
+
+            try {
+                const res = await fetch(window.location.href, {
+                    method: 'POST',
+                    body: fd,
+                    credentials: 'same-origin',
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    showCropError(data.message || 'อัปโหลดรูปโปรไฟล์ไม่สำเร็จ');
+                    saveBtn.disabled = false;
+                    saveBtn.innerHTML = origHtml;
+                    return;
+                }
+                window.location.reload();
+            } catch (err) {
+                showCropError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = origHtml;
+            }
+        }, 'image/png');
+    });
 });
 </script>
 
