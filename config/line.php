@@ -584,39 +584,39 @@ function lineBuildSafeBookingText(PDO $pdo, string $eventType, array $bookingRow
     ]);
         case 'booking_cancelled':
             return implode("\n", [
-                $centerTitle,
-                'แจ้งยกเลิกการจองคิวบริการ',
-                'รหัสคิว: ' . $bookingCode,
-                'บริการ: ' . $serviceName,
-                'วันที่นัดเดิม: ' . $dateThai,
-                'เวลา: ' . $timeSlot,
-                'สถานะ: ยกเลิกการจอง',
-                'สามารถดูรายละเอียดหรือทำรายการจองใหม่ได้ผ่านหน้าเว็บไซต์',
+                '🏥 ' . $centerTitle,
+                '❌ แจ้งยกเลิกการจองคิวบริการ',
+                '🎫 รหัสคิว: ' . $bookingCode,
+                '💆 บริการ: ' . $serviceName,
+                '📅 วันที่นัดเดิม: ' . $dateThai,
+                '⏰ เวลา: ' . $timeSlot,
+                '📌 สถานะ: ยกเลิกการจอง',
+                '🔄 สามารถดูรายละเอียดหรือทำรายการจองใหม่ได้ผ่านหน้าเว็บไซต์',
             ]);
 
         case 'reminder_1d':
             return implode("\n", [
-                $centerTitle,
-                'แจ้งเตือนนัดหมายล่วงหน้า 1 วัน',
-                'รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
-                'บริการ: ' . $serviceName,
-                'วันที่นัด: ' . $dateThai,
-                'เวลา: ' . $timeSlot,
-                'สถานะ: ' . $statusLabel,
-                'กรุณามาถึงก่อนเวลานัดประมาณ 10-15 นาที',
+                '🏥 ' . $centerTitle,
+                '🔔 แจ้งเตือนนัดหมายล่วงหน้า 1 วัน',
+                '🎫 รหัสคิว: ' . $bookingCode . ($queueNum > 0 ? ' (คิวที่ ' . $queueNum . ')' : ''),
+                '💆 บริการ: ' . $serviceName,
+                '📅 วันที่นัด: ' . $dateThai,
+                '⏰ เวลา: ' . $timeSlot,
+                '📌 สถานะ: ' . $statusLabel,
+                '⏱️ กรุณามาถึงก่อนเวลานัดประมาณ 10-15 นาที',
             ]);
 
         case 'status_updated':
         default:
             return implode("\n", [
-                $centerTitle,
-                'อัปเดตสถานะคิวบริการ',
-                'รหัสคิว: ' . $bookingCode,
-                'บริการ: ' . $serviceName,
-                'วันที่นัด: ' . $dateThai,
-                'เวลา: ' . $timeSlot,
-                'สถานะล่าสุด: ' . $statusLabel,
-                'กรุณาเปิดดูรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
+                '🏥 ' . $centerTitle,
+                '📢 อัปเดตสถานะคิวบริการ',
+                '🎫 รหัสคิว: ' . $bookingCode,
+                '💆 บริการ: ' . $serviceName,
+                '📅 วันที่นัด: ' . $dateThai,
+                '⏰ เวลา: ' . $timeSlot,
+                '📌 สถานะล่าสุด: ' . $statusLabel,
+                'ℹ️ กรุณาเปิดดูรายละเอียดเพิ่มเติมได้ที่เมนู "การจองของฉัน" บนเว็บไซต์',
             ]);
     }
 }
