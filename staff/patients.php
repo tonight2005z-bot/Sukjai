@@ -490,7 +490,10 @@ require_once __DIR__ . '/../includes/header.php';
                         </span>
                     <?php endif; ?>
                 </div>
-                <h2 class="h5 fw-bold text-navy mb-0"><?= e($selectedPatient['full_name']) ?></h2>
+                <h2 class="h5 fw-bold text-navy mb-0 d-flex align-items-center gap-2">
+                    <img src="<?= e(userAvatarUrl($pdo, $selectedPatient)) ?>" alt="โปรไฟล์" class="sk-avatar sk-avatar-sm">
+                    <span><?= e($selectedPatient['full_name']) ?></span>
+                </h2>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 <?php if ($returnBookingId > 0): ?>
@@ -631,17 +634,22 @@ require_once __DIR__ . '/../includes/header.php';
                     ?>
                         <tr class="<?= $isNewPatient ? 'sk-row-new' : '' ?>">
                             <td>
-                                <div class="d-flex align-items-center gap-2 flex-wrap">
-                                    <?php $displayHn = trim((string)($pt['citizen_id'] ?? '')) ?: trim((string)($pt['latest_hn'] ?? '')); ?>
-                                    <?php if ($displayHn !== ''): ?>
-                                        <span class="badge bg-navy font-mono" title="HN (เลขบัตรประชาชน)"><?= e($displayHn) ?></span>
-                                    <?php endif; ?>
-                                    <span class="fw-semibold text-navy"><?= e($pt['full_name']) ?></span>
-                                    <?php if ($isNewPatient): ?>
-                                        <span class="badge sk-badge-new">ใหม่</span>
-                                    <?php endif; ?>
+                                <div class="d-flex align-items-center gap-2">
+                                    <img src="<?= e(userAvatarUrl($pdo, $pt)) ?>" alt="โปรไฟล์ <?= e($pt['full_name']) ?>" class="sk-avatar sk-avatar-sm flex-shrink-0">
+                                    <div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <?php $displayHn = trim((string)($pt['citizen_id'] ?? '')) ?: trim((string)($pt['latest_hn'] ?? '')); ?>
+                                            <?php if ($displayHn !== ''): ?>
+                                                <span class="badge bg-navy font-mono" title="HN (เลขบัตรประชาชน)"><?= e($displayHn) ?></span>
+                                            <?php endif; ?>
+                                            <span class="fw-semibold text-navy"><?= e($pt['full_name']) ?></span>
+                                            <?php if ($isNewPatient): ?>
+                                                <span class="badge sk-badge-new">ใหม่</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <small class="text-secondary">โรคประจำตัว: <?= e($pt['underlying_disease'] ?: '-') ?></small>
+                                    </div>
                                 </div>
-                                <small class="text-secondary">โรคประจำตัว: <?= e($pt['underlying_disease'] ?: '-') ?></small>
                             </td>
                             <td class="small"><?= $pt['age'] ? (int)$pt['age'] . ' ปี' : '-' ?> (<?= e($pt['gender']) ?>)</td>
                             <td class="font-mono small"><?= e($pt['phone']) ?></td>
