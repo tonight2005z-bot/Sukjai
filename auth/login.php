@@ -84,7 +84,7 @@ $loginBgUrl = baseUrl($loginBgRel) . '?v=' . (int)@filemtime(__DIR__ . '/../' . 
             <div class="sk-login-card p-4 p-xl-4">
                 <div class="text-center mb-3">
                     <?php if ($hasCustomLogo): ?>
-                        <img src="<?= e(baseUrl($siteSettings['logo_path'])) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="mx-auto mb-2 d-block" style="width:56px;height:56px;object-fit:contain;border-radius:14px;">
+                        <img src="<?= e($customLogoUrl) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="mx-auto mb-2 d-block" style="width:56px;height:56px;object-fit:contain;border-radius:14px;">
                     <?php else: ?>
                         <div class="service-icon-box bg-navy-soft text-navy mx-auto mb-2">
                             <i class="bi bi-shield-lock-fill"></i>

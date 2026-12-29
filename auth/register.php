@@ -115,7 +115,7 @@ $diseaseQuickChoices = [
             <div class="sk-reg-card p-4 p-md-5">
                 <div class="d-flex align-items-center gap-3 mb-4 pb-3 border-bottom">
                     <?php if ($hasCustomLogo): ?>
-                        <img src="<?= e(baseUrl($siteSettings['logo_path'])) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="flex-shrink-0" style="width:52px;height:52px;object-fit:contain;border-radius:12px;">
+                        <img src="<?= e($customLogoUrl) ?>" alt="โลโก้ <?= e($siteSettings['app_name']) ?>" class="flex-shrink-0" style="width:52px;height:52px;object-fit:contain;border-radius:12px;">
                     <?php else: ?>
                         <div class="service-icon-box bg-navy-soft text-navy flex-shrink-0">
                             <i class="bi bi-person-plus-fill"></i>
