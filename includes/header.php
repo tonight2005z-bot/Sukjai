@@ -34,6 +34,7 @@ $currentScript = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
 $flash = getFlash();
 $customLogoUrl = siteLogoUrl($pdo, $siteSettings['logo_path'] ?? null);
 $hasCustomLogo = $customLogoUrl !== null;
+$currentUserAvatarUrl = $user ? userAvatarUrl($pdo, $user) : '';
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -353,17 +354,20 @@ $hasCustomLogo = $customLogoUrl !== null;
                     </button>
 
                     <div class="dropdown">
-                        <button class="btn btn-sm btn-sk dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown">
-                            <i class="bi bi-person-circle"></i>
+                        <button class="btn btn-sm btn-sk dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown">
+                            <img src="<?= e($currentUserAvatarUrl) ?>" alt="โปรไฟล์" class="sk-avatar sk-avatar-nav">
                             <span class="text-truncate" style="max-width:140px;"><?= e($user['full_name']) ?></span>
                             <?php if (in_array($user['role'], ['staff', 'admin'], true)): ?>
                                 <span class="sk-nav-alert-badge js-staff-chat-badge <?= $unreadStaffChats > 0 ? '' : 'd-none' ?>"><?= $unreadStaffChats ?></span>
                             <?php endif; ?>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm border rounded-3">
-                            <li class="px-3 py-2 border-bottom">
-                                <div class="fw-semibold small text-navy"><?= e($user['full_name']) ?></div>
-                                <div class="text-muted" style="font-size:0.78rem;"><?= e(roleLabel($user['role'])) ?></div>
+                            <li class="px-3 py-2 border-bottom d-flex align-items-center gap-2">
+                                <img src="<?= e($currentUserAvatarUrl) ?>" alt="โปรไฟล์" class="sk-avatar sk-avatar-sm flex-shrink-0">
+                                <div class="min-w-0">
+                                    <div class="fw-semibold small text-navy text-truncate"><?= e($user['full_name']) ?></div>
+                                    <div class="text-muted" style="font-size:0.78rem;"><?= e(roleLabel($user['role'])) ?></div>
+                                </div>
                             </li>
                             <li>
                                 <a class="dropdown-item py-2" href="<?= e(baseUrl(roleHomePath($user['role']))) ?>">
