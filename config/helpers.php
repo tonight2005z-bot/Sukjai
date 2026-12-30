@@ -865,22 +865,34 @@ function getLastAutoCancelledBookings(?array $setItems = null): array
     return $items;
 }
 
+function getLastAutoCancelError(?string $setError = null, bool $clear = false): ?string
+{
+    static $lastError = null;
+    if ($clear) {
+        $lastError = null;
+    } elseif ($setError !== null) {
+        $lastError = $setError;
+    }
+    return $lastError;
+}
+
 /**
  * ยกเลิกการจองคิวอัตโนมัติหากผู้รับบริการไม่มาตามนัดเกินเวลาที่ตั้งค่าไว้ (ค่าเริ่มต้น 30 นาที)
- * และยังไม่มีการเคลื่อนไหว (สถานะยังเป็น confirmed หรือ waiting, ยังไม่คัดกรองโดยเจ้าหน้าที่, ยังไม่บันทึกผล)
+ * และยังไม่มีการเคลื่อนไหว (สถานะยังเป็น confirmed หรือ waiting, และเลือกไม่ติดเงื่อนไขผลคัดกรอง/บันทึกผลได้)
  */
-function autoCancelNoShowBookings(PDO $pdo): int
+function autoCancelNoShowBookings(PDO $pdo, bool $force = false): int
 {
     static $alreadyRan = false;
-    if ($alreadyRan) {
+    if ($alreadyRan && !$force) {
         return 0;
     }
     $alreadyRan = true;
     getLastAutoCancelledBookings([]);
+    getLastAutoCancelError(null, true);
 
     try {
         ensureBookingCancelColumns($pdo);
-        $settings = getSiteSettings($pdo);
+        $settings = getSiteSettings($pdo, $force);
         if ((int)($settings['auto_cancel_enabled'] ?? 1) !== 1) {
             return 0;
         }
@@ -919,14 +931,15 @@ function autoCancelNoShowBookings(PDO $pdo): int
 
         $cancelledCount = 0;
         $justCancelled = [];
+        $rowErrors = [];
 
-        $upd = $pdo->prepare('
+        $upd = $pdo->prepare("
             UPDATE bookings
-            SET status = "cancelled",
+            SET status = 'cancelled',
                 cancel_reason = ?,
                 cancelled_at = ?
-            WHERE id = ? AND status IN ("confirmed", "waiting")
-        ');
+            WHERE id = ? AND status IN ('confirmed', 'waiting')
+        ");
 
         foreach ($rows as $row) {
             $startTime = $row['sched_start_time'] ?: null;
@@ -951,61 +964,181 @@ function autoCancelNoShowBookings(PDO $pdo): int
                 continue;
             }
 
-            $reason = "ยกเลิกอัตโนมัติ: ไม่มาติดต่อรับบริการภายใน {$durationText} หลังเวลานัดหมาย";
-            $upd->execute([$reason, $nowSql, (int)$row['id']]);
-            if ($upd->rowCount() > 0) {
-                $cancelledCount++;
-                $bookingDateTh = thaiDate($row['booking_date'], true);
-                $justCancelled[] = [
-                    'id' => (int)$row['id'],
-                    'booking_code' => $row['booking_code'],
-                    'booking_date' => $row['booking_date'],
-                    'booking_date_th' => $bookingDateTh,
-                    'time_slot' => $row['time_slot'],
-                    'service_name' => $row['service_name'],
-                    'patient_name' => $row['patient_name'],
-                    'reason' => $reason,
-                    'url' => baseUrl('staff/dashboard.php?date=' . urlencode($row['booking_date']) . '&focus_booking_id=' . (int)$row['id'] . '#booking-' . (int)$row['id']),
-                ];
+            try {
+                $reason = "ยกเลิกอัตโนมัติ: ไม่มาติดต่อรับบริการภายใน {$durationText} หลังเวลานัดหมาย";
+                $upd->execute([$reason, $nowSql, (int)$row['id']]);
+                if ($upd->rowCount() > 0) {
+                    $cancelledCount++;
+                    $bookingDateTh = thaiDate($row['booking_date'], true);
+                    $justCancelled[] = [
+                        'id' => (int)$row['id'],
+                        'booking_code' => $row['booking_code'],
+                        'booking_date' => $row['booking_date'],
+                        'booking_date_th' => $bookingDateTh,
+                        'time_slot' => $row['time_slot'],
+                        'service_name' => $row['service_name'],
+                        'patient_name' => $row['patient_name'],
+                        'reason' => $reason,
+                        'url' => baseUrl('staff/dashboard.php?date=' . urlencode($row['booking_date']) . '&focus_booking_id=' . (int)$row['id'] . '#booking-' . (int)$row['id']),
+                    ];
 
-                createNotification(
-                    $pdo,
-                    (int)$row['user_id'],
-                    (int)$row['id'],
-                    'ยกเลิกคิวอัตโนมัติ ' . $row['booking_code'],
-                    sprintf(
-                        'คิวบริการ "%s" วันที่ %s เวลา %s ถูกยกเลิกอัตโนมัติเนื่องจากไม่มาติดต่อรับบริการเกิน %s หลังเวลานัดหมาย',
-                        $row['service_name'],
-                        $bookingDateTh,
-                        $row['time_slot'],
-                        $durationText
-                    )
-                );
+                    try {
+                        createNotification(
+                            $pdo,
+                            (int)$row['user_id'],
+                            (int)$row['id'],
+                            'ยกเลิกคิวอัตโนมัติ ' . $row['booking_code'],
+                            sprintf(
+                                'คิวบริการ "%s" วันที่ %s เวลา %s ถูกยกเลิกอัตโนมัติเนื่องจากไม่มาติดต่อรับบริการเกิน %s หลังเวลานัดหมาย',
+                                $row['service_name'],
+                                $bookingDateTh,
+                                $row['time_slot'],
+                                $durationText
+                            )
+                        );
+                    } catch (Throwable $notifEx) {
+                        @error_log('[sukjai autoCancel] createNotification failed for ' . $row['booking_code'] . ': ' . $notifEx->getMessage());
+                    }
 
-                // แจ้งเตือนเจ้าหน้าที่/ผู้ดูแลระบบทุกคนว่ามีคิวถูกยกเลิกอัตโนมัติ
-                notifyActiveStaffAndAdmins(
-                    $pdo,
-                    (int)$row['id'],
-                    'ยกเลิกคิวอัตโนมัติ ' . $row['booking_code'],
-                    sprintf(
-                        'คิวของ %s (%s) วันที่ %s เวลา %s ถูกเปลี่ยนสถานะเป็น "ยกเลิกอัตโนมัติ" เนื่องจากไม่มาติดต่อเกิน %s หลังเวลานัดหมาย',
-                        $row['patient_name'],
-                        $row['service_name'],
-                        $bookingDateTh,
-                        $row['time_slot'],
-                        $durationText
-                    )
-                );
+                    // แจ้งเตือนเจ้าหน้าที่/ผู้ดูแลระบบทุกคนว่ามีคิวถูกยกเลิกอัตโนมัติ
+                    notifyActiveStaffAndAdmins(
+                        $pdo,
+                        (int)$row['id'],
+                        'ยกเลิกคิวอัตโนมัติ ' . $row['booking_code'],
+                        sprintf(
+                            'คิวของ %s (%s) วันที่ %s เวลา %s ถูกเปลี่ยนสถานะเป็น "ยกเลิกอัตโนมัติ" เนื่องจากไม่มาติดต่อเกิน %s หลังเวลานัดหมาย',
+                            $row['patient_name'],
+                            $row['service_name'],
+                            $bookingDateTh,
+                            $row['time_slot'],
+                            $durationText
+                        )
+                    );
 
-                lineNotifyBookingEvent($pdo, (int)$row['id'], 'booking_cancelled');
+                    lineNotifyBookingEvent($pdo, (int)$row['id'], 'booking_cancelled');
+                }
+            } catch (Throwable $rowEx) {
+                $msg = $row['booking_code'] . ': ' . $rowEx->getMessage();
+                $rowErrors[] = $msg;
+                @error_log('[sukjai autoCancel] ' . $msg);
             }
+        }
+
+        if (!empty($rowErrors)) {
+            getLastAutoCancelError(implode(' | ', $rowErrors));
         }
 
         getLastAutoCancelledBookings($justCancelled);
         return $cancelledCount;
     } catch (Throwable $e) {
+        getLastAutoCancelError($e->getMessage());
+        @error_log('[sukjai autoCancel] fatal: ' . $e->getMessage());
         return 0;
     }
+}
+
+/**
+ * ตรวจสอบคิวที่ยังค้างสถานะ confirmed/waiting ตั้งแต่วันนี้ย้อนหลังไป พร้อมเหตุผลว่าทำไมยังไม่ถูกยกเลิกอัตโนมัติ
+ */
+function inspectAutoCancelDiagnostics(PDO $pdo): array
+{
+    $settings = getSiteSettings($pdo, true);
+    $enabled = (int)($settings['auto_cancel_enabled'] ?? 1) === 1;
+    $cancelMinutes = max(1, (int)($settings['auto_cancel_minutes'] ?? 30));
+    $cancelSeconds = $cancelMinutes * 60;
+    $ignoreActivity = (int)($settings['auto_cancel_ignore_activity'] ?? 1) === 1;
+    $nowTs = time();
+    $todayStr = date('Y-m-d');
+
+    $items = [];
+    try {
+        $stmt = $pdo->prepare("
+            SELECT b.id, b.booking_code, b.booking_date, b.time_slot, b.status, b.created_at,
+                   ss.start_time AS sched_start_time,
+                   s.service_name,
+                   u.full_name AS patient_name,
+                   hs.screened_by_staff_id,
+                   sr.id AS service_record_id
+            FROM bookings b
+            JOIN services s ON s.id = b.service_id
+            JOIN users u ON u.id = b.user_id
+            LEFT JOIN service_schedules ss ON ss.id = b.schedule_id
+            LEFT JOIN health_screenings hs ON hs.booking_id = b.id
+            LEFT JOIN service_records sr ON sr.booking_id = b.id
+            WHERE b.status IN ('confirmed', 'waiting')
+              AND b.booking_date <= ?
+            ORDER BY b.booking_date ASC, b.time_slot ASC, b.id ASC
+        ");
+        $stmt->execute([$todayStr]);
+
+        foreach ($stmt->fetchAll() as $row) {
+            $startTime = $row['sched_start_time'] ?: null;
+            if (preg_match('/(\d{1,2})[:.](\d{2})/', (string)$row['time_slot'], $m)) {
+                $startTime = sprintf('%02d:%02d:00', (int)$m[1], (int)$m[2]);
+            }
+            if (!$startTime) {
+                $startTime = '09:00:00';
+            }
+
+            $scheduledStartTs = strtotime($row['booking_date'] . ' ' . $startTime);
+            $createdTs = strtotime((string)$row['created_at']) ?: ($scheduledStartTs ?: $nowTs);
+            $baseTs = $scheduledStartTs !== false ? max($scheduledStartTs, $createdTs) : $createdTs;
+            $cutoffTs = $baseTs + $cancelSeconds;
+
+            $hasScreening = !empty($row['screened_by_staff_id']);
+            $hasRecord = !empty($row['service_record_id']);
+            $blockedByActivity = !$ignoreActivity && ($hasScreening || $hasRecord);
+            $isPastCutoff = ($row['booking_date'] < $todayStr) || ($row['booking_date'] === $todayStr && $nowTs >= $cutoffTs);
+
+            if (!$enabled) {
+                $diagnosis = 'ปิดระบบยกเลิกคิวอัตโนมัติอยู่';
+                $statusFlag = 'disabled';
+            } elseif ($blockedByActivity) {
+                $parts = [];
+                if ($hasScreening) $parts[] = 'มีการคัดกรองโดยเจ้าหน้าที่แล้ว';
+                if ($hasRecord) $parts[] = 'มีบันทึกผลบริการแล้ว';
+                $diagnosis = 'ไม่ยกเลิกเพราะปิดโหมดยึดสถานะคิวเป็นหลัก (' . implode(' / ', $parts) . ')';
+                $statusFlag = 'blocked_activity';
+            } elseif (!$isPastCutoff) {
+                $remainMin = max(1, (int)ceil(($cutoffTs - $nowTs) / 60));
+                $usedCreated = ($scheduledStartTs !== false && $createdTs > $scheduledStartTs);
+                $diagnosis = ($usedCreated
+                    ? 'รอครบเวลาหลังสร้างคิว/ลงคิว (จะตัดรอบเวลา ' . date('H:i น.', $cutoffTs) . ')'
+                    : 'ยังไม่ถึงเวลาตัดรอบ (จะตัดรอบเวลา ' . date('H:i น.', $cutoffTs) . ')')
+                    . " — อีกประมาณ {$remainMin} นาที";
+                $statusFlag = 'waiting_cutoff';
+            } else {
+                $diagnosis = 'เข้าเกณฑ์ยกเลิกอัตโนมัติแล้ว (เลยเวลาตัดรอบ ' . date('d/m H:i', $cutoffTs) . ')';
+                $statusFlag = 'ready_to_cancel';
+            }
+
+            $items[] = [
+                'id' => (int)$row['id'],
+                'booking_code' => $row['booking_code'],
+                'patient_name' => $row['patient_name'],
+                'service_name' => $row['service_name'],
+                'booking_date' => $row['booking_date'],
+                'booking_date_th' => thaiDate($row['booking_date'], true),
+                'time_slot' => $row['time_slot'],
+                'status' => $row['status'],
+                'created_at' => (string)$row['created_at'],
+                'cutoff_at' => date('Y-m-d H:i:s', $cutoffTs),
+                'has_screening' => $hasScreening,
+                'has_record' => $hasRecord,
+                'status_flag' => $statusFlag,
+                'diagnosis' => $diagnosis,
+                'url' => baseUrl('staff/dashboard.php?date=' . urlencode($row['booking_date']) . '&focus_booking_id=' . (int)$row['id'] . '#booking-' . (int)$row['id']),
+            ];
+        }
+    } catch (Throwable $e) {
+        getLastAutoCancelError($e->getMessage());
+    }
+
+    return [
+        'server_time' => date('Y-m-d H:i:s'),
+        'last_error' => getLastAutoCancelError(),
+        'items' => $items,
+    ];
 }
 
 function getStaffMarkerId(PDO $pdo, int $staffId, string $sectionKey): int
