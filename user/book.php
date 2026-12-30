@@ -477,7 +477,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <div class="col-md-6">
                             <div class="small text-secondary pb-2">
                                 <i class="bi bi-hand-index-thumb text-gold me-1"></i>
-                                เลือกวันที่จากช่องปฏิทินด้านซ้าย หรือคลิกปุ่มวันที่เปิดจองด้านล่าง (คลิกซ้ำที่วันที่หรือบริการเดิมเพื่อยกเลิกได้)
+                                
                             </div>
                         </div>
                     </div>
