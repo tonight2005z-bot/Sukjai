@@ -485,7 +485,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div id="openDaysGuideBox" class="sk-open-days-box d-none">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                             <div class="small fw-semibold text-navy">
-                                
+                                <i class="bi bi-calendar2-check-fill text-gold me-1"></i>
                                 วันเปิดจองที่แนะนำ: <span id="openDaysSummaryText" class="text-primary">-</span>
                             </div>
                             <small class="text-secondary"></small>
