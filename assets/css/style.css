@@ -2006,28 +2006,56 @@ body {
     flex-wrap: wrap;
 }
 .hero-lms-metric {
-    min-width: 108px;
-    padding: 0.45rem 0.9rem;
-    border-radius: 12px;
-    background: #F8FAFC;
-    border: 1px solid var(--sk-border);
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+    min-width: 112px;
+    padding: 0.55rem 0.95rem;
+    border-radius: 13px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%);
+    border: 1.5px solid #CBD5E1;
+    box-shadow: 0 2px 6px rgba(11, 45, 92, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
     display: flex;
     flex-direction: column;
     align-items: center;
+    text-align: center;
     line-height: 1.2;
+    transition: transform 160ms var(--sk-ease), box-shadow 160ms var(--sk-ease), border-color 160ms var(--sk-ease);
+}
+.hero-lms-metric:hover {
+    transform: translateY(-2px);
+    border-color: var(--sk-navy);
+    box-shadow: 0 6px 16px rgba(11, 45, 92, 0.14);
+}
+.hero-lms-metric:active {
+    transform: translateY(0);
+}
+.hero-lms-metric-booked {
+    background: linear-gradient(180deg, #FFFFFF 0%, #EFF6FF 100%);
+    border-color: #93C5FD;
+}
+.hero-lms-metric-booked:hover {
+    border-color: #2563EB;
 }
 .hero-lms-metric-accent {
-    background: var(--sk-gold-light);
-    border-color: rgba(212, 175, 55, 0.45);
+    background: linear-gradient(180deg, #FFFDF5 0%, #FEF3C7 100%);
+    border-color: rgba(180, 134, 11, 0.55);
+}
+.hero-lms-metric-accent:hover {
+    border-color: #B45309;
+    box-shadow: 0 6px 16px rgba(212, 175, 55, 0.24);
 }
 .hero-lms-metric-val {
     font-family: 'JetBrains Mono', 'Prompt', monospace;
-    font-size: 1.5rem;
+    font-size: 1.55rem;
     font-weight: 700;
+    letter-spacing: -0.02em;
 }
 .hero-lms-metric-lbl {
-    font-size: 0.76rem;
-    color: #64748B;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #334155;
+    margin-top: 0.15rem;
 }
 .hero-lms-closed {
     display: flex;
