@@ -16,32 +16,95 @@ $services = $pdo->query("
     ), id ASC
 ")->fetchAll();
 
-// สรุปคิววันนี้
+// สรุปคิววันนี้ (คำนวณตามโควตาจริงของแต่ละบริการและกลุ่ม daily_group)
 $today = date('Y-m-d');
 $todayDay = (int)date('N');
 
-// คำนวณจำนวนคิวที่รองรับต่อวัน
-$todayCapStmt = $pdo->prepare("
-    SELECT COALESCE(SUM(ss.max_capacity), 0) AS total_cap
-    FROM service_schedules ss
-    JOIN services s ON s.id = ss.service_id
-    WHERE ss.day_of_week = ?
-    AND ss.is_active = 1
-    AND s.is_active = 1
-");
-$todayCapStmt->execute([$todayDay]);
-$todayCap = (int)$todayCapStmt->fetchColumn();
+$todayCap = 0;
+$todayBooked = 0;
+$todayRemaining = 0;
+$todayBreakdown = [];
 
-// คำนวณจำนวนคิวที่จองแล้ว
-$todayBookedStmt = $pdo->prepare("
-    SELECT COUNT(*) FROM bookings
-    WHERE booking_date = ? AND status <> 'cancelled'
-");
-$todayBookedStmt->execute([$today]);
-$todayBooked = (int)$todayBookedStmt->fetchColumn();
+if ($todayDay <= 5) {
+    $schedCapStmt = $pdo->prepare("
+        SELECT s.id AS service_id, s.service_name, s.daily_limit, s.daily_group,
+               COALESCE(SUM(ss.max_capacity), 0) AS slot_sum_cap
+        FROM service_schedules ss
+        JOIN services s ON s.id = ss.service_id
+        WHERE ss.day_of_week = ?
+          AND ss.is_active = 1
+          AND s.is_active = 1
+        GROUP BY s.id, s.service_name, s.daily_limit, s.daily_group
+        ORDER BY s.id ASC
+    ");
+    $schedCapStmt->execute([$todayDay]);
+    $openTodayServices = $schedCapStmt->fetchAll();
 
-// คำนวณจำนวนคิวที่เหลือ
-$todayRemaining = max(0, $todayCap - $todayBooked);
+    $bookedBySvcStmt = $pdo->prepare("
+        SELECT service_id, COUNT(*) AS cnt
+        FROM bookings
+        WHERE booking_date = ? AND status <> 'cancelled'
+        GROUP BY service_id
+    ");
+    $bookedBySvcStmt->execute([$today]);
+    $bookedBySvcMap = [];
+    foreach ($bookedBySvcStmt->fetchAll() as $bRow) {
+        $bookedBySvcMap[(int)$bRow['service_id']] = (int)$bRow['cnt'];
+    }
+
+    $groupedRows = [];
+    foreach ($openTodayServices as $oSvc) {
+        $sid = (int)$oSvc['service_id'];
+        $dLimit = $oSvc['daily_limit'] !== null ? (int)$oSvc['daily_limit'] : null;
+        $dGroup = trim((string)($oSvc['daily_group'] ?? ''));
+        $slotSum = (int)$oSvc['slot_sum_cap'];
+        $svcBooked = $bookedBySvcMap[$sid] ?? 0;
+
+        if ($dLimit !== null && $dGroup !== '') {
+            $key = 'group:' . $dGroup;
+            if (!isset($groupedRows[$key])) {
+                $groupedRows[$key] = [
+                    'title' => 'กลุ่มบริการร่วมโควตา',
+                    'services' => [],
+                    'cap' => $dLimit,
+                    'slot_sum' => 0,
+                    'booked' => 0,
+                    'is_shared' => true,
+                ];
+            }
+            $groupedRows[$key]['services'][] = (string)$oSvc['service_name'];
+            $groupedRows[$key]['slot_sum'] += $slotSum;
+            $groupedRows[$key]['booked'] += $svcBooked;
+            $groupedRows[$key]['cap'] = min($dLimit, $groupedRows[$key]['slot_sum']);
+        } else {
+            $cap = $dLimit !== null ? min($dLimit, $slotSum) : $slotSum;
+            $groupedRows['svc:' . $sid] = [
+                'title' => (string)$oSvc['service_name'],
+                'services' => [(string)$oSvc['service_name']],
+                'cap' => $cap,
+                'slot_sum' => $slotSum,
+                'booked' => $svcBooked,
+                'is_shared' => false,
+            ];
+        }
+    }
+
+    foreach ($groupedRows as $gRow) {
+        $capVal = max(0, (int)$gRow['cap']);
+        $bookedVal = max(0, (int)$gRow['booked']);
+        $remVal = max(0, $capVal - $bookedVal);
+        $todayCap += $capVal;
+        $todayBooked += $bookedVal;
+        $todayBreakdown[] = [
+            'title' => $gRow['is_shared'] ? implode(' / ', $gRow['services']) : $gRow['title'],
+            'is_shared' => $gRow['is_shared'],
+            'cap' => $capVal,
+            'booked' => $bookedVal,
+            'remaining' => $remVal,
+        ];
+    }
+    $todayRemaining = max(0, $todayCap - $todayBooked);
+}
 
 $grouped = [];
 foreach ($services as $svc) {
@@ -114,18 +177,18 @@ foreach ($services as $svc) {
                 </div>
             <?php else: ?>
                 <div class="hero-lms-metrics">
-                    <div class="hero-lms-metric">
+                    <button type="button" class="hero-lms-metric" data-bs-toggle="modal" data-bs-target="#todayQuotaDetailModal" title="คลิกเพื่อดูรายละเอียดจำนวนที่รองรับแยกตามบริการ">
                         <span class="hero-lms-metric-val text-navy"><?= $todayCap ?></span>
-                        <span class="hero-lms-metric-lbl">รองรับ/วัน</span>
-                    </div>
-                    <div class="hero-lms-metric">
+                        <span class="hero-lms-metric-lbl">รองรับ/วัน <i class="bi bi-info-circle ms-1 opacity-75" style="font-size:0.72rem;"></i></span>
+                    </button>
+                    <button type="button" class="hero-lms-metric hero-lms-metric-booked" data-bs-toggle="modal" data-bs-target="#todayQuotaDetailModal" title="คลิกเพื่อดูรายละเอียดคิวที่จองแล้ววันนี้">
                         <span class="hero-lms-metric-val text-primary"><?= $todayBooked ?></span>
-                        <span class="hero-lms-metric-lbl">จองแล้ว</span>
-                    </div>
-                    <div class="hero-lms-metric hero-lms-metric-accent">
+                        <span class="hero-lms-metric-lbl">จองแล้ว <i class="bi bi-info-circle ms-1 opacity-75" style="font-size:0.72rem;"></i></span>
+                    </button>
+                    <button type="button" class="hero-lms-metric hero-lms-metric-accent" data-bs-toggle="modal" data-bs-target="#todayQuotaDetailModal" title="คลิกเพื่อดูรายละเอียดคิวว่างวันนี้">
                         <span class="hero-lms-metric-val text-gold-dark"><?= $todayRemaining ?></span>
-                        <span class="hero-lms-metric-lbl text-gold-dark fw-semibold">คิวว่าง</span>
-                    </div>
+                        <span class="hero-lms-metric-lbl text-gold-dark fw-semibold">คิวว่าง <i class="bi bi-info-circle ms-1 opacity-75" style="font-size:0.72rem;"></i></span>
+                    </button>
                 </div>
             <?php endif; ?>
 
@@ -461,5 +524,83 @@ $catIconCustomMap = getCategoryIconCustomMap($pdo);
         </div>
     </div>
 </section>
+
+<?php if ($todayDay <= 5): ?>
+<!-- Modal แสดงรายละเอียดจำนวนคิววันนี้แยกตามบริการ/กลุ่มโควตา -->
+<div class="modal fade" id="todayQuotaDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header bg-navy text-white rounded-top-4">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-calendar2-check text-gold me-2"></i>รายละเอียดสถานะคิววันนี้ (<?= e(thaiDate($today)) ?>)
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-2 mb-3 text-center">
+                    <div class="col-4">
+                        <div class="p-2 rounded-3 bg-light border">
+                            <div class="small text-secondary">รองรับทั้งหมด</div>
+                            <div class="h5 fw-bold text-navy mb-0 font-mono"><?= $todayCap ?></div>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="p-2 rounded-3 bg-light border">
+                            <div class="small text-secondary">จองแล้ว</div>
+                            <div class="h5 fw-bold text-primary mb-0 font-mono"><?= $todayBooked ?></div>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="p-2 rounded-3 bg-gold-soft border border-warning-subtle">
+                            <div class="small text-gold-dark fw-semibold">คิวว่างคงเหลือ</div>
+                            <div class="h5 fw-bold text-gold-dark mb-0 font-mono"><?= $todayRemaining ?></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>บริการ / กลุ่มโควตาที่เปิดวันนี้</th>
+                                <th class="text-center">รองรับ/วัน</th>
+                                <th class="text-center">จองแล้ว</th>
+                                <th class="text-center">คิวว่าง</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($todayBreakdown as $tb): ?>
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold text-navy"><?= e($tb['title']) ?></div>
+                                        <?php if ($tb['is_shared']): ?>
+                                            <span class="badge bg-gold-soft text-gold-dark border border-warning-subtle" style="font-size:0.7rem;">
+                                                นับโควตารวมกันต่อวัน
+                                            </span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="text-center font-mono fw-semibold text-navy"><?= (int)$tb['cap'] ?></td>
+                                    <td class="text-center font-mono text-primary fw-semibold"><?= (int)$tb['booked'] ?></td>
+                                    <td class="text-center">
+                                        <span class="badge font-mono <?= $tb['remaining'] > 0 ? 'bg-green-soft text-green' : 'bg-red-soft text-red' ?>">
+                                            <?= $tb['remaining'] > 0 ? 'ว่าง ' . (int)$tb['remaining'] : 'เต็ม' ?>
+                                        </span>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top">
+                <a href="<?= e(baseUrl('user/book.php')) ?>" class="btn btn-sk btn-sm">
+                    <i class="bi bi-calendar-plus me-1"></i>ไปหน้าจองคิวบริการ
+                </a>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
