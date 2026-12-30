@@ -324,6 +324,16 @@ SVG,
 <circle cx="15" cy="15.5" r="1.4" fill="#FDE047"/>
 <path d="M16 15.5H27M23 11.5L27 15.5L23 19.5" fill="none" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 SVG,
+            'security_shield' => <<<SVG
+<defs>
+  <linearGradient id="{$p}sh" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#1D4ED8"/></linearGradient>
+  <linearGradient id="{$p}lk" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FDE047"/><stop offset="100%" stop-color="#D97706"/></linearGradient>
+</defs>
+<path d="M16 3.5L26.5 7.5V15.5C26.5 21.8 21.9 26.8 16 28.8C10.1 26.8 5.5 21.8 5.5 15.5V7.5L16 3.5Z" fill="#1E3A8A" transform="translate(0 1)"/>
+<path d="M16 3L26.5 7V15C26.5 21.3 21.9 26.3 16 28.3C10.1 26.3 5.5 21.3 5.5 15V7L16 3Z" fill="url(#{$p}sh)"/>
+<rect x="11.8" y="14" width="8.4" height="6.8" rx="1.8" fill="url(#{$p}lk)"/>
+<path d="M13.5 14V12.2C13.5 10.8 14.6 9.8 16 9.8C17.4 9.8 18.5 10.8 18.5 12.2V14" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+SVG,
             'reset_undo' => <<<SVG
 <defs>
   <linearGradient id="{$p}ru" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#94A3B8"/><stop offset="100%" stop-color="#475569"/></linearGradient>
@@ -548,7 +558,7 @@ SVG,
                         </ul>
                     </li>
                     <li class="nav-item dropdown">
-                        <?php $isDataMenuActive = str_contains($currentScript, '/admin/services.php') || str_contains($currentScript, '/admin/schedules.php') || str_contains($currentScript, '/admin/auto_cancel_settings.php') || str_contains($currentScript, '/admin/line_settings.php'); ?>
+                        <?php $isDataMenuActive = str_contains($currentScript, '/admin/services.php') || str_contains($currentScript, '/admin/schedules.php') || str_contains($currentScript, '/admin/auto_cancel_settings.php') || str_contains($currentScript, '/admin/line_settings.php') || str_contains($currentScript, '/admin/security_settings.php'); ?>
                         <a class="nav-link dropdown-toggle d-inline-flex align-items-center gap-1 <?= $isDataMenuActive ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <?= skNavIcon3d('data_folder') ?><span>จัดการข้อมูล</span>
                         </a>
@@ -571,6 +581,12 @@ SVG,
                             <li>
                                 <a class="dropdown-item py-2 <?= str_contains($currentScript, '/admin/line_settings.php') ? 'active' : '' ?>" href="<?= e(baseUrl('admin/line_settings.php')) ?>">
                                     <?= skNavIcon3d('line_chat', 'dd') ?><span>แจ้งเตือน LINE (Admin)</span>
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider my-1"></li>
+                            <li>
+                                <a class="dropdown-item py-2 <?= str_contains($currentScript, '/admin/security_settings.php') ? 'active' : '' ?>" href="<?= e(baseUrl('admin/security_settings.php')) ?>">
+                                    <?= skNavIcon3d('security_shield', 'dd') ?><span>ความปลอดภัยเว็บไซต์ (รหัสเข้าเว็บ)</span>
                                 </a>
                             </li>
                         </ul>
