@@ -3,6 +3,12 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Bangkok');
 
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+    header('X-Frame-Options: SAMEORIGIN');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+}
+
 require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/line.php';
 
@@ -357,6 +363,12 @@ function getSiteSettings(PDO $pdo, bool $forceRefresh = false): array
         'overdue_alert_enabled' => 1,
         'overdue_alert_minutes' => 15,
         'survey_url' => '',
+        'site_gate_enabled' => 1,
+        'site_gate_password_hash' => null,
+        'site_gate_version' => 1,
+        'site_gate_title' => 'จำกัดสิทธิ์การเข้าถึงเว็บไซต์',
+        'site_gate_message' => 'เว็บไซต์นี้อยู่ระหว่างการจำกัดสิทธิ์การเข้าถึง กรุณากรอกรหัสผ่านสำหรับเข้าชมเว็บไซต์',
+        'site_gate_hint' => '',
     ];
 
     try {
@@ -373,6 +385,12 @@ function getSiteSettings(PDO $pdo, bool $forceRefresh = false): array
               `overdue_alert_enabled` TINYINT(1) NOT NULL DEFAULT 1,
               `overdue_alert_minutes` INT UNSIGNED NOT NULL DEFAULT 15,
               `survey_url` VARCHAR(500) DEFAULT NULL,
+              `site_gate_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+              `site_gate_password_hash` VARCHAR(255) DEFAULT NULL,
+              `site_gate_version` INT UNSIGNED NOT NULL DEFAULT 1,
+              `site_gate_title` VARCHAR(150) NOT NULL DEFAULT 'จำกัดสิทธิ์การเข้าถึงเว็บไซต์',
+              `site_gate_message` VARCHAR(500) NOT NULL DEFAULT 'เว็บไซต์นี้อยู่ระหว่างการจำกัดสิทธิ์การเข้าถึง กรุณากรอกรหัสผ่านสำหรับเข้าชมเว็บไซต์',
+              `site_gate_hint` VARCHAR(255) DEFAULT NULL,
               `updated_by` INT UNSIGNED DEFAULT NULL,
               `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`)
@@ -787,6 +805,12 @@ function ensureSiteAutomationColumns(PDO $pdo): void
         'overdue_alert_enabled' => "ALTER TABLE `site_settings` ADD COLUMN `overdue_alert_enabled` TINYINT(1) NOT NULL DEFAULT 1 AFTER `auto_cancel_ignore_activity`",
         'overdue_alert_minutes' => "ALTER TABLE `site_settings` ADD COLUMN `overdue_alert_minutes` INT UNSIGNED NOT NULL DEFAULT 15 AFTER `overdue_alert_enabled`",
         'survey_url' => "ALTER TABLE `site_settings` ADD COLUMN `survey_url` VARCHAR(500) DEFAULT NULL AFTER `overdue_alert_minutes`",
+        'site_gate_enabled' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_enabled` TINYINT(1) NOT NULL DEFAULT 1 AFTER `survey_url`",
+        'site_gate_password_hash' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_password_hash` VARCHAR(255) DEFAULT NULL AFTER `site_gate_enabled`",
+        'site_gate_version' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_version` INT UNSIGNED NOT NULL DEFAULT 1 AFTER `site_gate_password_hash`",
+        'site_gate_title' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_title` VARCHAR(150) NOT NULL DEFAULT 'จำกัดสิทธิ์การเข้าถึงเว็บไซต์' AFTER `site_gate_version`",
+        'site_gate_message' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_message` VARCHAR(500) NOT NULL DEFAULT 'เว็บไซต์นี้อยู่ระหว่างการจำกัดสิทธิ์การเข้าถึง กรุณากรอกรหัสผ่านสำหรับเข้าชมเว็บไซต์' AFTER `site_gate_title`",
+        'site_gate_hint' => "ALTER TABLE `site_settings` ADD COLUMN `site_gate_hint` VARCHAR(255) DEFAULT NULL AFTER `site_gate_message`",
     ];
     foreach ($cols as $name => $alterSql) {
         try {
@@ -797,6 +821,18 @@ function ensureSiteAutomationColumns(PDO $pdo): void
         } catch (Throwable $e) {
             // ข้ามหากปรับโครงสร้างไม่ได้
         }
+    }
+
+    // กำหนดรหัสผ่านเริ่มต้นของประตูเข้าเว็บไซต์ (sukjai-2570) หากยังไม่ได้ตั้งค่าไว้
+    try {
+        $hashRow = $pdo->query("SELECT site_gate_password_hash FROM `site_settings` WHERE id = 1 LIMIT 1")->fetch();
+        if ($hashRow && empty($hashRow['site_gate_password_hash'])) {
+            $defaultHash = password_hash('sukjai-2570', PASSWORD_DEFAULT);
+            $pdo->prepare("UPDATE `site_settings` SET `site_gate_password_hash` = ? WHERE id = 1 AND (`site_gate_password_hash` IS NULL OR `site_gate_password_hash` = '')")
+                ->execute([$defaultHash]);
+        }
+    } catch (Throwable $e) {
+        // คงการทำงานต่อ
     }
 }
 
@@ -1957,4 +1993,83 @@ function startAppSession(int $lifetimeSeconds = 86400): void
 }
 
 startAppSession(86400);
+
+function isSiteGateExemptScript(): bool
+{
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    $exemptSuffixes = [
+        '/site_gate.php',
+        '/api/line_webhook.php',
+        '/api/line_reminders.php',
+        '/api/asset.php',
+    ];
+    foreach ($exemptSuffixes as $suffix) {
+        if ($script === ltrim($suffix, '/') || str_ends_with($script, $suffix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function sanitizeSiteGateNextUrl(?string $next): string
+{
+    $raw = trim((string)$next);
+    if ($raw === '' || str_contains($raw, "\r") || str_contains($raw, "\n")) {
+        return '';
+    }
+    if (!str_starts_with($raw, '/') || str_starts_with($raw, '//')) {
+        return '';
+    }
+    if (str_contains($raw, 'site_gate.php')) {
+        return '';
+    }
+    return $raw;
+}
+
+function enforceSiteAccessGate(): void
+{
+    if (PHP_SAPI === 'cli' || isSiteGateExemptScript()) {
+        return;
+    }
+
+    try {
+        $pdo = getPDO();
+        $settings = getSiteSettings($pdo);
+    } catch (Throwable $e) {
+        return;
+    }
+
+    if ((int)($settings['site_gate_enabled'] ?? 1) !== 1) {
+        return;
+    }
+
+    $requiredVer = max(1, (int)($settings['site_gate_version'] ?? 1));
+    $passedVer = (int)($_SESSION['site_gate_ver'] ?? 0);
+    if ($passedVer === $requiredVer) {
+        return;
+    }
+
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    $isApiOrAjax = str_contains($script, '/api/')
+        || strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+        || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+
+    if ($isApiOrAjax) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'ok' => false,
+            'gate_locked' => true,
+            'message' => 'เว็บไซต์ถูกจำกัดสิทธิ์การเข้าถึง กรุณากรอกรหัสผ่านเข้าชมเว็บไซต์ก่อนใช้งาน',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $nextSafe = sanitizeSiteGateNextUrl($_SERVER['REQUEST_URI'] ?? '');
+    $targetUrl = baseUrl('site_gate.php') . ($nextSafe !== '' ? '?next=' . rawurlencode($nextSafe) : '');
+    header('Location: ' . $targetUrl);
+    exit;
+}
+
+enforceSiteAccessGate();
 
