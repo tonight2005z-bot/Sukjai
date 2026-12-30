@@ -139,6 +139,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('รอบเวลาที่เลือกไม่ตรงกับวันเปิดให้บริการตามตารางของศูนย์ฯ');
             }
 
+            // ป้องกันผู้ใช้ทั่วไปจองรอบเวลาของวันนี้ที่เลยเวลาเริ่มให้บริการไปแล้ว (เจ้าหน้าที่/แอดมินยังลงคิวย้อนหลังได้)
+            $isStaffOrAdminActor = in_array((string)($user['role'] ?? ''), ['staff', 'admin'], true);
+            if (!$isStaffOrAdminActor && $bookingDate === date('Y-m-d')) {
+                $slotStartTs = strtotime($bookingDate . ' ' . $schedule['start_time']);
+                if ($slotStartTs !== false && time() >= $slotStartTs) {
+                    throw new RuntimeException('รอบเวลานี้เลยเวลาเริ่มให้บริการของวันนี้แล้ว ไม่สามารถจองย้อนหลังได้ กรุณาเลือกวันเปิดจองถัดไป');
+                }
+            }
+
             // ตรวจสอบจำนวนผู้จองในรอบนี้
             $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM bookings WHERE schedule_id = ? AND booking_date = ? AND status <> \'cancelled\'');
             $cntStmt->execute([$scheduleId, $bookingDate]);
@@ -816,7 +825,19 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildDateChipButton(d, currentDate) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        const isSelected = currentDate !== '' && d.date === currentDate;
+        const isExpired = Boolean(d.is_expired);
+        const isSelected = !isExpired && currentDate !== '' && d.date === currentDate;
+        const todayTag = d.is_today ? ' (วันนี้)' : '';
+
+        if (isExpired) {
+            btn.className = 'btn btn-sm btn-outline-secondary opacity-75 d-inline-flex align-items-center gap-1';
+            btn.disabled = true;
+            btn.style.cursor = 'not-allowed';
+            btn.title = 'รอบบริการของวันนี้เลยเวลาที่เปิดจองแล้ว';
+            btn.innerHTML = `<i class="bi bi-clock-history"></i><span>วัน${d.day_name} ${d.thai_date_short}${todayTag}</span><span class="badge bg-secondary-subtle text-secondary ms-1">หมดเวลาจอง</span>`;
+            return btn;
+        }
+
         if (isSelected) {
             btn.className = 'btn btn-sm btn-sk d-inline-flex align-items-center gap-1';
             btn.title = 'คลิกซ้ำเพื่อยกเลิกการเลือกวันที่นี้';
@@ -825,7 +846,6 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             btn.className = 'btn btn-sm btn-outline-sk d-inline-flex align-items-center gap-1';
         }
-        const todayTag = d.is_today ? ' (วันนี้)' : '';
         const remBadge = d.is_full
             ? '<span class="badge bg-red-soft text-red ms-1">เต็ม</span>'
             : `<span class="badge ${isSelected ? 'bg-navy text-white' : 'bg-green-soft text-green'} ms-1">ว่าง ${d.remaining}</span>`;
@@ -979,7 +999,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!data.slots || data.slots.length === 0) {
                 const openText = formatOpenDaysText(data.open_day_names || []);
                 const upcoming = data.upcoming_dates || [];
-                const nextAvail = upcoming.find(d => !d.is_full) || upcoming[0] || null;
+                const nextAvail = upcoming.find(d => !d.is_full && !d.is_expired) || upcoming.find(d => !d.is_expired) || null;
 
                 slotsContainer.innerHTML = `
                     <div class="col-12">
@@ -1019,23 +1039,59 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             slotsContainer.innerHTML = '';
+            if (data.all_past_slots) {
+                const upcoming = data.upcoming_dates || [];
+                const nextAvail = upcoming.find(d => !d.is_full && !d.is_expired) || upcoming.find(d => !d.is_expired) || null;
+                const noticeCol = document.createElement('div');
+                noticeCol.className = 'col-12';
+                noticeCol.innerHTML = `
+                    <div class="alert bg-gold-soft text-gold-dark border border-warning-subtle rounded-3 mb-1 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <i class="bi bi-clock-history me-1"></i>
+                            <strong>รอบบริการของวันนี้หมดเวลาจองแล้ว</strong> — กรุณาเลือกวันเปิดจองถัดไปแทน
+                        </div>
+                        <span id="pastDayJumpSlot"></span>
+                    </div>
+                `;
+                slotsContainer.appendChild(noticeCol);
+                const jumpSlot = noticeCol.querySelector('#pastDayJumpSlot');
+                if (jumpSlot && nextAvail) {
+                    const jumpBtn = document.createElement('button');
+                    jumpBtn.type = 'button';
+                    jumpBtn.className = 'btn btn-sm btn-sk';
+                    jumpBtn.innerHTML = `<i class="bi bi-arrow-right-circle me-1"></i>ไปวัน${nextAvail.day_name}ที่ ${nextAvail.thai_date_short}`;
+                    jumpBtn.addEventListener('click', () => jumpToDate(nextAvail.date));
+                    jumpSlot.appendChild(jumpBtn);
+                }
+            }
+
             data.slots.forEach(slot => {
                 const col = document.createElement('div');
                 col.className = 'col-sm-6';
 
+                const isPastSlot = Boolean(slot.is_past_slot);
+                const isUnavailable = Boolean(slot.is_full || isPastSlot);
+                const badgeClass = isPastSlot
+                    ? 'bg-secondary-subtle text-secondary'
+                    : (slot.is_full ? 'bg-red-soft text-red' : 'bg-green-soft text-green');
+                const badgeText = isPastSlot
+                    ? 'หมดเวลาจองแล้ว'
+                    : (slot.is_full ? 'เต็มแล้ว' : `ว่าง ${slot.remaining} ที่`);
+                const subText = isPastSlot
+                    ? 'เลยเวลาเริ่มให้บริการของวันนี้แล้ว ไม่สามารถจองย้อนหลังได้'
+                    : `จองในรอบนี้แล้ว ${slot.booked_count} ท่าน (รับสูงสุด ${slot.max_capacity} ท่าน/รอบ)`;
+
                 const card = document.createElement('div');
-                card.className = 'slot-option ' + (slot.is_full ? 'slot-full' : '');
+                card.className = 'slot-option ' + (isUnavailable ? 'slot-full' : '');
                 card.innerHTML = `
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="fw-bold font-mono text-navy"><i class="bi bi-clock me-1 text-gold"></i>${slot.label}</span>
-                        <span class="badge ${slot.is_full ? 'bg-red-soft text-red' : 'bg-green-soft text-green'} font-mono">
-                            ${slot.is_full ? 'เต็มแล้ว' : `ว่าง ${slot.remaining} ที่`}
-                        </span>
+                        <span class="badge ${badgeClass} font-mono">${badgeText}</span>
                     </div>
-                    <small class="text-secondary">จองในรอบนี้แล้ว ${slot.booked_count} ท่าน (รับสูงสุด ${slot.max_capacity} ท่าน/รอบ)</small>
+                    <small class="text-secondary">${subText}</small>
                 `;
 
-                if (!slot.is_full) {
+                if (!isUnavailable) {
                     card.title = 'คลิกเพื่อเลือกรอบเวลานี้ หรือคลิกซ้ำเพื่อยกเลิก';
                     const selectThisSlot = () => {
                         if (card.classList.contains('selected')) {
