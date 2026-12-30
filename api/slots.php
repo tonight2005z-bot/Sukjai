@@ -26,6 +26,8 @@ if ($date < date('Y-m-d')) {
 
 $pdo = getPDO();
 autoCancelNoShowBookings($pdo);
+$currentUser = currentUser();
+$isStaffOrAdmin = $currentUser && in_array((string)($currentUser['role'] ?? ''), ['staff', 'admin'], true);
 $svcStmt = $pdo->prepare('SELECT id, service_name, requires_screening, duration_minutes, daily_limit, daily_group, schedule_note FROM services WHERE id = ? AND is_active = 1');
 $svcStmt->execute([$serviceId]);
 $service = $svcStmt->fetch();
@@ -91,6 +93,23 @@ if (!empty($openDays)) {
         $upcomingBookedMap[$ub['booking_date']] = (int)$ub['cnt'];
     }
 
+    $todayStr = date('Y-m-d');
+    $nowTs = time();
+    $todayDow = (int)date('N', $nowTs);
+    $todayHasFutureSlot = true;
+    if (!$isStaffOrAdmin && in_array($todayDow, $openDays, true)) {
+        $todayHasFutureSlot = false;
+        $tStmt = $pdo->prepare('SELECT start_time FROM service_schedules WHERE service_id = ? AND day_of_week = ? AND is_active = 1');
+        $tStmt->execute([$serviceId, $todayDow]);
+        foreach ($tStmt->fetchAll(PDO::FETCH_COLUMN) as $stTime) {
+            $stTs = strtotime($todayStr . ' ' . $stTime);
+            if ($stTs !== false && $nowTs < $stTs) {
+                $todayHasFutureSlot = true;
+                break;
+            }
+        }
+    }
+
     for ($offset = 0; $offset <= 42 && count($upcomingDates) < 6; $offset++) {
         $candTs = strtotime("+{$offset} days");
         $candDow = (int)date('N', $candTs);
@@ -105,13 +124,16 @@ if (!empty($openDays)) {
         } else {
             $rem = max(0, $capTotal - $used);
         }
+        $isTodayCand = ($candDate === $todayStr);
+        $isExpiredToday = (!$isStaffOrAdmin && $isTodayCand && !$todayHasFutureSlot);
         $upcomingDates[] = [
             'date' => $candDate,
             'day_of_week' => $candDow,
             'day_name' => thaiDayName($candDow),
             'thai_date_short' => thaiDate($candDate, true),
             'thai_date_full' => thaiDate($candDate, false),
-            'is_today' => $candDate === $todayStr,
+            'is_today' => $isTodayCand,
+            'is_expired' => $isExpiredToday,
             'remaining' => $rem,
             'is_full' => $rem <= 0,
         ];
@@ -161,6 +183,9 @@ $schedStmt->execute([$date, $serviceId, $dayOfWeek]);
 $rows = $schedStmt->fetchAll();
 
 $slots = [];
+$isTodaySelected = ($date === date('Y-m-d'));
+$nowTsSlots = time();
+$allPastSlots = !empty($rows);
 foreach ($rows as $row) {
     $start = substr($row['start_time'], 0, 5);
     $end = substr($row['end_time'], 0, 5);
@@ -170,6 +195,12 @@ foreach ($rows as $row) {
     $slotRem = max(0, $maxCap - $booked);
     $effectiveRem = $dailyRemaining !== null ? min($slotRem, $dailyRemaining) : $slotRem;
 
+    $slotStartTs = strtotime($date . ' ' . $row['start_time']);
+    $isPastSlot = (!$isStaffOrAdmin && $isTodaySelected && $slotStartTs !== false && $nowTsSlots >= $slotStartTs);
+    if (!$isPastSlot) {
+        $allPastSlots = false;
+    }
+
     $slots[] = [
         'schedule_id' => (int)$row['id'],
         'label' => $label,
@@ -177,12 +208,16 @@ foreach ($rows as $row) {
         'booked_count' => $booked,
         'remaining' => $effectiveRem,
         'is_full' => $effectiveRem <= 0,
+        'is_past_slot' => $isPastSlot,
+        'can_select' => (!$isPastSlot && $effectiveRem > 0),
     ];
 }
 
 echo json_encode([
     'ok' => true,
     'is_past' => false,
+    'is_staff_override' => $isStaffOrAdmin,
+    'all_past_slots' => $allPastSlots,
     'day_name' => thaiDayName($dayOfWeek),
     'thai_date' => thaiDate($date),
     'open_days' => $openDays,
