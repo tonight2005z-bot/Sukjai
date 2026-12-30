@@ -147,8 +147,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 animate-in">
     <div>
-        <h1 class="h3 fw-bold text-navy mb-1">ประวัติการเข้ารับบริการและนัดหมายครั้งถัดไป</h1>
-        <p class="text-secondary mb-0">ติดตามผลการฟื้นฟูสุขภาพ สัญญาณชีพ วันนัดหมายต่อเนื่อง และพิมพ์สรุปประวัติย้อนหลัง</p>
+        <h1 class="h3 fw-bold text-navy mb-0">ประวัติการเข้ารับบริการและนัดหมายครั้งถัดไป</h1>
     </div>
     <div class="d-flex flex-wrap gap-2 no-print">
         <?php if (!empty($records)): ?>

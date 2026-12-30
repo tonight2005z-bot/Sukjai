@@ -284,8 +284,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="bookings-screen-wrap no-print">
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 animate-in">
     <div>
-        <h1 class="h3 fw-bold text-navy mb-1">รายการจองคิวและหลักฐานนัดหมาย</h1>
-        <p class="text-secondary mb-0">ตรวจสอบสถานะคิว ดูบัตรคิว QR Code หรือยกเลิกการจองล่วงหน้า</p>
+        <h1 class="h3 fw-bold text-navy mb-0">รายการจองคิวและหลักฐานนัดหมาย</h1>
     </div>
     <a href="<?= e(baseUrl('user/book.php')) ?>" class="btn btn-sk">
         <i class="bi bi-calendar-plus me-2"></i>จองคิวใหม่

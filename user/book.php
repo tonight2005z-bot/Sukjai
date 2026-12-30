@@ -338,8 +338,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 animate-in">
     <div>
-        <h1 class="h3 fw-bold text-navy mb-1">จองคิวเข้ารับบริการ</h1>
-        <p class="text-secondary mb-0">เลือกประเภทบริการ วัน เวลา และตรวจสอบรายละเอียดก่อนยืนยันการจอง</p>
+        <h1 class="h3 fw-bold text-navy mb-0">จองคิวเข้ารับบริการ</h1>
     </div>
     <a href="<?= e(baseUrl('services.php')) ?>" class="btn btn-outline-sk">
         <i class="bi bi-info-circle me-1"></i>ดูรายละเอียดและตารางบริการทั้งหมด
@@ -477,7 +476,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <div class="col-md-6">
                             <div class="small text-secondary pb-2">
                                 <i class="bi bi-hand-index-thumb text-gold me-1"></i>
-                                
+                                เลือกวันที่จากช่องปฏิทินด้านซ้าย หรือคลิกปุ่มวันที่เปิดจองด้านล่าง (คลิกซ้ำที่วันที่หรือบริการเดิมเพื่อยกเลิกได้)
                             </div>
                         </div>
                     </div>
@@ -488,7 +487,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 <i class="bi bi-calendar2-check-fill text-gold me-1"></i>
                                 วันเปิดจองที่แนะนำ: <span id="openDaysSummaryText" class="text-primary">-</span>
                             </div>
-                            <small class="text-secondary"></small>
+                            <small class="text-secondary">คลิกปุ่มวันที่เพื่อเลือก (คลิกซ้ำเพื่อยกเลิก)</small>
                         </div>
                         <div id="quickDateChips" class="sk-quick-date-grid"></div>
                     </div>
