@@ -306,6 +306,51 @@ main.sk-container {
     color: var(--sk-gold) !important;
 }
 
+/* 3D Menu & Dropdown Icons */
+.sk-nav-3d-icon,
+.sk-dd-3d-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 1;
+    transition: transform 200ms var(--sk-ease), filter 200ms var(--sk-ease);
+}
+.sk-nav-3d-icon {
+    width: 22px;
+    height: 22px;
+    filter: drop-shadow(0 2px 4px rgba(3, 14, 38, 0.42));
+}
+.sk-nav-3d-icon svg {
+    width: 22px;
+    height: 22px;
+    display: block;
+}
+.sk-dd-3d-icon {
+    width: 20px;
+    height: 20px;
+    filter: drop-shadow(0 1px 2px rgba(11, 45, 92, 0.22));
+}
+.sk-dd-3d-icon svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+.navbar-sk .nav-link:hover .sk-nav-3d-icon,
+.navbar-sk .nav-link.active .sk-nav-3d-icon {
+    transform: translateY(-1px) scale(1.09);
+    filter: drop-shadow(0 3px 6px rgba(212, 175, 55, 0.35));
+}
+.navbar-sk .dropdown-menu .dropdown-item:hover .sk-dd-3d-icon,
+.navbar-sk .dropdown-menu .dropdown-item.active .sk-dd-3d-icon {
+    transform: scale(1.1);
+}
+.navbar-sk .dropdown-menu .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
 /* Buttons: Gold Primary CTA (#D4AF37) + Navy Button (#0B2D5C) + Outline */
 .btn {
     border-radius: var(--sk-radius-sm);
