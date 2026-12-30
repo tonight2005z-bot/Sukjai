@@ -101,7 +101,7 @@ usort($services, static function (array $a, array $b) use ($schedulesByService, 
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4 animate-in no-print">
     <div>
         <h1 class="h3 fw-bold text-navy mb-1">ข้อมูลบริการและตารางวัน-เวลาให้บริการ</h1>
-        <p class="text-secondary mb-0">ตรวจสอบประเภทบริการ วันเวลาที่เปิดให้บริการ และจำนวนคิวว่างในแต่ละรอบ</p>
+        <p class="text-secondary mb-0"> </p>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <?php if ($user && in_array($user['role'], ['admin', 'staff'], true)): ?>
