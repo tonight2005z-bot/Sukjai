@@ -10,6 +10,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $action = (string)($_POST['action'] ?? 'save');
 
+    if ($action === 'run_auto_cancel_now') {
+        $cancelledNow = autoCancelNoShowBookings($pdo, true);
+        $lastErr = getLastAutoCancelError();
+        if ($lastErr !== null && $lastErr !== '') {
+            setFlash('danger', 'เกิดข้อผิดพลาดระหว่างตรวจสอบยกเลิกคิวอัตโนมัติ: ' . $lastErr);
+        } elseif ($cancelledNow > 0) {
+            setFlash('success', "ตรวจสอบและยกเลิกคิวที่เลยเวลานัดอัตโนมัติเรียบร้อยแล้ว ({$cancelledNow} รายการ)");
+        } else {
+            setFlash('info', 'ตรวจสอบแล้ว: ยังไม่มีคิวที่เข้าเกณฑ์ยกเลิกอัตโนมัติในขณะนี้');
+        }
+        redirect('admin/auto_cancel_settings.php');
+    }
+
     if ($action === 'reset_defaults') {
         $pdo->prepare('
             UPDATE site_settings
@@ -63,6 +76,8 @@ $overdueTotal = max(1, (int)($settings['overdue_alert_minutes'] ?? 15));
 $overdueH = intdiv($overdueTotal, 60);
 $overdueM = $overdueTotal % 60;
 
+$diag = inspectAutoCancelDiagnostics($pdo);
+
 $pageTitle = 'ตั้งค่าการยกเลิกคิวอัตโนมัติ';
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -98,10 +113,18 @@ require_once __DIR__ . '/../includes/header.php';
 
             <div class="p-3 rounded-3 bg-light border mb-3 small sk-setting-status d-flex align-items-center">
                 <div>
-                    <strong>ค่าปัจจุบัน:</strong>
-                    <?= $autoCancelEnabled
-                        ? 'เปิดใช้งาน — ยกเลิกอัตโนมัติเมื่อเกิน <span class="text-danger fw-bold">' . e(formatDurationThai($autoCancelTotal)) . '</span>'
-                        : '<span class="text-secondary fw-semibold">ปิดใช้งานชั่วคราว</span>' ?>
+                    <div>
+                        <strong>ค่าปัจจุบัน:</strong>
+                        <?= $autoCancelEnabled
+                            ? 'เปิดใช้งาน — ยกเลิกอัตโนมัติเมื่อเกิน <span class="text-danger fw-bold">' . e(formatDurationThai($autoCancelTotal)) . '</span>'
+                            : '<span class="text-secondary fw-semibold">ปิดใช้งานชั่วคราว</span>' ?>
+                    </div>
+                    <div class="mt-1 text-secondary">
+                        <strong>โหมดยึดสถานะคิวเป็นหลัก:</strong>
+                        <?= $autoCancelIgnoreActivity
+                            ? '<span class="text-success fw-semibold">เปิดอยู่ (ไม่ติดผลคัดกรอง/บันทึกทดสอบ)</span>'
+                            : '<span class="text-warning-emphasis fw-semibold">ปิดอยู่ (งดยกเลิกหากมีผลคัดกรอง/บันทึกผลแล้ว)</span>' ?>
+                    </div>
                 </div>
             </div>
 
@@ -189,9 +212,14 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 
     <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2 sk-setting-actions">
-        <button type="submit" class="btn btn-sk px-4">
-            <i class="bi bi-save me-2"></i>บันทึกการตั้งค่าทั้งหมด
-        </button>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <button type="submit" class="btn btn-sk px-4">
+                <i class="bi bi-save me-2"></i>บันทึกการตั้งค่าทั้งหมด
+            </button>
+            <span id="unsavedSettingsBadge" class="badge bg-gold-soft text-gold-dark border border-warning-subtle d-none px-3 py-2">
+                <i class="bi bi-exclamation-triangle me-1"></i>มีการปรับค่าใหม่ — กรุณากดปุ่มบันทึกเพื่อเริ่มใช้งาน
+            </span>
+        </div>
         <button type="submit" name="action" value="reset_defaults" class="btn btn-outline-danger btn-sm"
                 onclick="return confirm('ต้องการรีเซ็ตกลับเป็นค่าเริ่มต้น (ยกเลิกอัตโนมัติ 30 นาที / แจ้งเตือนปิดงาน 15 นาที) ใช่หรือไม่?');">
             <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ตเป็นค่าเริ่มต้น (30 นาที / 15 นาที)
@@ -199,18 +227,107 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </form>
 
+<!-- ตรวจสอบสถานะการทำงานจริงของระบบยกเลิกคิวอัตโนมัติ -->
+<div class="card-sk p-4 mt-4 animate-in stagger-2" style="border-top: 4px solid var(--sk-border);">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <h2 class="h5 fw-bold text-navy mb-1">
+                <i class="bi bi-activity text-gold me-2"></i>ตรวจสอบคิวที่รอตัดรอบ / เลยเวลาปัจจุบัน
+            </h2>
+            <p class="small text-secondary mb-0">
+                เวลาเซิร์ฟเวอร์ปัจจุบัน (Asia/Bangkok):
+                <strong class="font-mono text-navy"><?= e($diag['server_time']) ?></strong>
+                — ใช้ตรวจสอบเหตุผลว่าเหตุใดคิวสถานะ "จองสำเร็จ / รอรับการจองคิว" ที่ยังค้างอยู่จึงยังไม่ถูกยกเลิกอัตโนมัติ
+            </p>
+        </div>
+        <form method="post" class="m-0">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="run_auto_cancel_now">
+            <button type="submit" class="btn btn-sm btn-outline-sk">
+                <i class="bi bi-arrow-repeat me-1"></i>รันตรวจสอบยกเลิกคิวเกินเวลาตอนนี้
+            </button>
+        </form>
+    </div>
+
+    <?php if (!empty($diag['last_error'])): ?>
+        <div class="alert bg-red-soft text-red border-0 small mb-3">
+            <strong>พบข้อผิดพลาดล่าสุดของระบบยกเลิกอัตโนมัติ:</strong> <?= e($diag['last_error']) ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (empty($diag['items'])): ?>
+        <div class="p-3 rounded-3 bg-green-soft text-green small fw-medium">
+            <i class="bi bi-check-circle-fill me-2"></i>ไม่พบคิวสถานะ "จองสำเร็จ / รอรับการจองคิว" ตั้งแต่วันนี้ย้อนหลังไปที่ค้างอยู่ในระบบ
+        </div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>รหัสคิว</th>
+                        <th>ผู้รับบริการ / บริการ</th>
+                        <th>วัน-เวลานัด</th>
+                        <th>เวลาสร้างคิว (created_at)</th>
+                        <th>เวลาตัดรอบ</th>
+                        <th>ผลการตรวจสอบ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($diag['items'] as $it): ?>
+                        <tr>
+                            <td class="font-mono fw-semibold">
+                                <a href="<?= e($it['url']) ?>" class="text-decoration-none text-navy"><?= e($it['booking_code']) ?></a>
+                            </td>
+                            <td>
+                                <div class="fw-semibold text-navy"><?= e($it['patient_name']) ?></div>
+                                <div class="text-secondary"><?= e($it['service_name']) ?></div>
+                            </td>
+                            <td>
+                                <div><?= e($it['booking_date_th']) ?></div>
+                                <div class="font-mono text-secondary"><?= e($it['time_slot']) ?></div>
+                            </td>
+                            <td class="font-mono text-secondary"><?= e($it['created_at']) ?></td>
+                            <td class="font-mono text-navy"><?= e($it['cutoff_at']) ?></td>
+                            <td>
+                                <?php if ($it['status_flag'] === 'ready_to_cancel'): ?>
+                                    <span class="badge bg-red-soft text-red mb-1">เข้าเกณฑ์ยกเลิกแล้ว</span>
+                                <?php elseif ($it['status_flag'] === 'waiting_cutoff'): ?>
+                                    <span class="badge bg-gold-soft text-gold-dark mb-1">รอครบกำหนดเวลา</span>
+                                <?php else: ?>
+                                    <span class="badge bg-secondary-subtle text-secondary mb-1">ไม่เข้าเงื่อนไข</span>
+                                <?php endif; ?>
+                                <div class="text-secondary"><?= e($it['diagnosis']) ?></div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    const unsavedBadge = document.getElementById('unsavedSettingsBadge');
+    const markDirty = () => unsavedBadge?.classList.remove('d-none');
+
+    document.querySelectorAll('form input').forEach(el => {
+        el.addEventListener('change', markDirty);
+        el.addEventListener('input', markDirty);
+    });
+
     document.querySelectorAll('.preset-cancel').forEach(btn => {
         btn.addEventListener('click', () => {
             document.getElementById('cancelHours').value = btn.dataset.h;
             document.getElementById('cancelMinutes').value = btn.dataset.m;
+            markDirty();
         });
     });
     document.querySelectorAll('.preset-overdue').forEach(btn => {
         btn.addEventListener('click', () => {
             document.getElementById('overdueHours').value = btn.dataset.h;
             document.getElementById('overdueMinutes').value = btn.dataset.m;
+            markDirty();
         });
     });
 });
