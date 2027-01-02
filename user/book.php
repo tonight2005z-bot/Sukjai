@@ -612,7 +612,7 @@ require_once __DIR__ . '/../includes/header.php';
 
         <!-- สรุปและยืนยันการจอง -->
         <div class="col-lg-4 animate-in stagger-2">
-            <div class="card-sk p-4 sticky-top" style="top: 88px; border-top: 4px solid var(--sk-navy);">
+            <div class="card-sk p-4 sticky-lg-top" style="top: 88px; border-top: 4px solid var(--sk-navy);">
                 <h2 class="h5 fw-bold text-navy mb-3 d-flex align-items-center gap-2">
                     <i class="bi bi-receipt-cutoff text-gold"></i>
                     <span>ตรวจสอบรายละเอียดก่อนยืนยัน</span>
