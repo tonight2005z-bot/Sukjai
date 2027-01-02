@@ -30,17 +30,17 @@ require_once __DIR__ . '/../includes/header.php';
     <!-- รายการผู้ติดต่อ (ซ้าย) -->
     <div class="col-lg-4">
         <div class="card-sk overflow-hidden h-100 d-flex flex-column">
-            <div class="p-3 border-bottom bg-light">
-                <div class="input-group input-group-sm mb-2">
-                    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-                    <input type="text" id="inboxSearch" class="form-control" placeholder="ค้นหาชื่อหรือเบอร์โทร...">
+            <div class="sk-inbox-toolbar">
+                <div class="sk-inbox-search">
+                    <i class="bi bi-search text-secondary"></i>
+                    <input type="text" id="inboxSearch" placeholder="ค้นหาชื่อหรือเบอร์โทร...">
                 </div>
-                <div class="btn-group btn-group-sm w-100" role="group">
-                    <button type="button" class="btn btn-sk inbox-filter-btn active" data-filter="all">ทั้งหมด</button>
-                    <button type="button" class="btn btn-outline-sk inbox-filter-btn" data-filter="unread">
-                        ยังไม่อ่าน <span class="badge bg-danger ms-1 js-staff-chat-badge <?= $unreadStaffChats > 0 ? '' : 'd-none' ?>"><?= $unreadStaffChats ?></span>
+                <div class="sk-inbox-filter-pills" role="tablist">
+                    <button type="button" class="sk-inbox-filter-pill inbox-filter-btn active" data-filter="all">ทั้งหมด</button>
+                    <button type="button" class="sk-inbox-filter-pill inbox-filter-btn" data-filter="unread">
+                        ยังไม่อ่าน <span class="badge bg-danger rounded-pill ms-1 js-staff-chat-badge <?= $unreadStaffChats > 0 ? '' : 'd-none' ?>"><?= $unreadStaffChats ?></span>
                     </button>
-                    <button type="button" class="btn btn-outline-sk inbox-filter-btn" data-filter="open">เปิดอยู่</button>
+                    <button type="button" class="sk-inbox-filter-pill inbox-filter-btn" data-filter="open">เปิดอยู่</button>
                 </div>
             </div>
             <div id="inboxList" class="sk-inbox-list flex-grow-1">
@@ -53,9 +53,12 @@ require_once __DIR__ . '/../includes/header.php';
     <div class="col-lg-8">
         <div class="card-sk overflow-hidden d-flex flex-column" style="min-height: 560px; max-height: 700px;">
             <div id="threadHeader" class="p-3 border-bottom bg-navy text-white d-flex justify-content-between align-items-center gap-2">
-                <div>
-                    <div class="fw-bold" id="threadTitle">เลือกบทสนทนาจากรายการด้านซ้าย</div>
-                    <div class="small opacity-75" id="threadSubtitle">เมื่อมีผู้สอบถามเข้ามา ข้อความจะปรากฏทันที</div>
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <div id="threadHeaderAvatar" class="d-none flex-shrink-0"></div>
+                    <div class="min-w-0">
+                        <div class="fw-bold text-truncate" id="threadTitle">เลือกบทสนทนาจากรายการด้านซ้าย</div>
+                        <div class="small opacity-75 text-truncate" id="threadSubtitle">เมื่อมีผู้สอบถามเข้ามา ข้อความจะปรากฏทันที</div>
+                    </div>
                 </div>
                 <div id="threadActions" class="d-none align-items-center gap-2 flex-wrap">
                     <span id="threadStatusBadge" class="badge bg-gold text-navy">เปิดอยู่</span>
@@ -76,10 +79,22 @@ require_once __DIR__ . '/../includes/header.php';
 
             <form id="staffReplyForm" class="p-3 border-top bg-white d-none">
                 <div id="replyError" class="text-danger small mb-2 d-none"></div>
-                <div class="d-flex gap-2 align-items-end">
-                    <textarea id="replyInput" rows="2" class="form-control" placeholder="พิมพ์ข้อความตอบกลับผู้รับบริการ... (กด Enter เพื่อส่ง, Shift+Enter เพื่อขึ้นบรรทัดใหม่)" maxlength="1500"></textarea>
-                    <button type="submit" id="replySendBtn" class="btn btn-sk px-4 text-nowrap" style="height: 58px;">
-                        <i class="bi bi-send-fill me-1"></i>ส่งตอบกลับ
+                <div id="replyImagePreview" class="sk-chat-paste-preview d-none">
+                    <img id="replyImageThumb" src="" alt="ตัวอย่างรูปภาพ" class="sk-chat-paste-thumb">
+                    <div class="small text-secondary flex-grow-1 text-truncate" id="replyImageName">รูปภาพที่แนบ</div>
+                    <button type="button" id="replyImageClearBtn" class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบรูปที่เลือก">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+                <div class="sk-chat-composer sk-chat-composer-staff">
+                    <input type="file" id="replyImageFile" accept="image/png,image/jpeg,image/webp" class="d-none">
+                    <button type="button" id="replyAttachBtn" class="sk-chat-attach-btn" title="แนบรูปภาพ หรือกด Ctrl+V เพื่อวางรูป">
+                        <i class="bi bi-image fs-5"></i>
+                    </button>
+                    <textarea id="replyInput" rows="2" class="sk-chat-input-clean" placeholder="พิมพ์ข้อความ หรือวางรูปภาพ (Ctrl+V) ได้เลย..." maxlength="1500"></textarea>
+                    <button type="submit" id="replySendBtn" class="sk-chat-send-pill px-3 text-nowrap">
+                        <i class="bi bi-send-fill"></i>
+                        <span>ส่งตอบกลับ</span>
                     </button>
                 </div>
             </form>
@@ -101,6 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const inboxListEl = document.getElementById('inboxList');
     const searchEl = document.getElementById('inboxSearch');
+    const threadHeaderAvatarEl = document.getElementById('threadHeaderAvatar');
     const threadTitleEl = document.getElementById('threadTitle');
     const threadSubEl = document.getElementById('threadSubtitle');
     const threadActionsEl = document.getElementById('threadActions');
@@ -112,6 +128,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const replyInput = document.getElementById('replyInput');
     const replyErr = document.getElementById('replyError');
     const replySendBtn = document.getElementById('replySendBtn');
+    const replyImageFile = document.getElementById('replyImageFile');
+    const replyAttachBtn = document.getElementById('replyAttachBtn');
+    const replyImagePreview = document.getElementById('replyImagePreview');
+    const replyImageThumb = document.getElementById('replyImageThumb');
+    const replyImageName = document.getElementById('replyImageName');
+    const replyImageClearBtn = document.getElementById('replyImageClearBtn');
+
+    let pendingReplyImage = null;
+    let pendingReplyObjectUrl = null;
+    let lastInboxSig = '';
+    let lastThreadSig = '';
+    let forceScrollBottomOnce = false;
 
     function esc(str) {
         return String(str ?? '')
@@ -120,6 +148,76 @@ document.addEventListener('DOMContentLoaded', () => {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
     }
+
+    function firstCharInitial(name) {
+        const s = String(name ?? '').trim();
+        return s !== '' ? s.charAt(0).toUpperCase() : '?';
+    }
+
+    function renderAvatar(url, name, cls, guestCls) {
+        if (url) {
+            return `<img src="${esc(url)}" alt="${esc(name)}" class="${cls}">`;
+        }
+        return `<span class="${guestCls}">${esc(firstCharInitial(name))}</span>`;
+    }
+
+    function setPendingReplyImage(file) {
+        if (!file) return;
+        const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowed.includes(file.type)) {
+            replyErr.textContent = 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG, JPEG หรือ WEBP เท่านั้น';
+            replyErr.classList.remove('d-none');
+            return;
+        }
+        if (file.size > 3 * 1024 * 1024) {
+            replyErr.textContent = 'ขนาดรูปภาพต้องไม่เกิน 3 MB';
+            replyErr.classList.remove('d-none');
+            return;
+        }
+        replyErr.classList.add('d-none');
+        if (pendingReplyObjectUrl) URL.revokeObjectURL(pendingReplyObjectUrl);
+        pendingReplyImage = file;
+        pendingReplyObjectUrl = URL.createObjectURL(file);
+        replyImageThumb.src = pendingReplyObjectUrl;
+        replyImageName.textContent = file.name || 'รูปภาพจากคลิปบอร์ด';
+        replyImagePreview.classList.remove('d-none');
+    }
+
+    function clearPendingReplyImage() {
+        pendingReplyImage = null;
+        if (pendingReplyObjectUrl) {
+            URL.revokeObjectURL(pendingReplyObjectUrl);
+            pendingReplyObjectUrl = null;
+        }
+        if (replyImageFile) replyImageFile.value = '';
+        replyImageThumb.src = '';
+        replyImagePreview.classList.add('d-none');
+    }
+
+    replyAttachBtn?.addEventListener('click', () => replyImageFile?.click());
+    replyImageFile?.addEventListener('change', () => {
+        if (replyImageFile.files && replyImageFile.files[0]) {
+            setPendingReplyImage(replyImageFile.files[0]);
+        }
+    });
+    replyImageClearBtn?.addEventListener('click', clearPendingReplyImage);
+
+    replyInput?.addEventListener('paste', (ev) => {
+        const items = ev.clipboardData?.items;
+        if (!items) return;
+        for (const item of items) {
+            if (item.type && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) {
+                    ev.preventDefault();
+                    const ext = item.type === 'image/jpeg' ? 'jpg' : (item.type === 'image/webp' ? 'webp' : 'png');
+                    const namedFile = new File([file], `pasted_${Date.now()}.${ext}`, { type: item.type });
+                    setPendingReplyImage(namedFile);
+                }
+                break;
+            }
+        }
+    });
 
     function updateNavBadges(totalUnread) {
         const n = Number(totalUnread) || 0;
@@ -138,6 +236,7 @@ document.addEventListener('DOMContentLoaded', () => {
             updateNavBadges(data.total_unread || 0);
 
             if (!data.chats || data.chats.length === 0) {
+                lastInboxSig = '';
                 inboxListEl.innerHTML = `
                     <div class="empty-state py-5">
                         <div class="empty-state-icon"><i class="bi bi-chat-square-dots"></i></div>
@@ -150,8 +249,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!activeChatId && data.chats.length > 0) {
                 activeChatId = data.chats[0].id;
-                loadThread(true);
+                forceScrollBottomOnce = true;
+                loadThread(true, true);
             }
+
+            const inboxSig = data.chats.map(c =>
+                `${c.id}|${c.unread_by_staff}|${c.status}|${c.visitor_typing ? 1 : 0}|${c.last_time_label}|${c.last_has_image ? 1 : 0}|${c.last_message || ''}|${c.avatar_url || ''}`
+            ).join(';;') + `::active=${activeChatId}`;
+
+            if (inboxSig === lastInboxSig) {
+                return;
+            }
+            lastInboxSig = inboxSig;
 
             inboxListEl.innerHTML = data.chats.map(c => {
                 const activeCls = Number(c.id) === Number(activeChatId) ? 'active' : '';
@@ -163,24 +272,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 const closedTag = c.status === 'closed'
                     ? '<span class="badge bg-light text-muted border ms-1">ปิดเรื่อง</span>' : '';
                 const prefix = c.last_sender_role === 'staff' ? '<span class="text-navy fw-medium">คุณ: </span>' : '';
+                const previewMsg = c.last_message
+                    ? esc(c.last_message)
+                    : (c.last_has_image ? '<i class="bi bi-image me-1"></i>ส่งรูปภาพ' : 'ยังไม่มีข้อความ');
                 const typingPreview = c.visitor_typing
                     ? '<span class="text-success fw-semibold"><i class="bi bi-three-dots me-1"></i>กำลังพิมพ์...</span>'
-                    : `${prefix}${esc(c.last_message || 'ยังไม่มีข้อความ')}`;
+                    : `${prefix}${previewMsg}`;
+                const avatarHtml = renderAvatar(c.avatar_url, c.sender_name, 'sk-chat-avatar-inbox', 'sk-chat-avatar-inbox-guest');
 
                 return `
                     <div class="sk-inbox-item p-3 ${activeCls}" data-chat-id="${c.id}">
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
-                            <div class="fw-semibold text-navy text-truncate">${esc(c.sender_name)}</div>
-                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                ${unread}
-                                <small class="text-muted font-mono">${esc(c.last_time_label)}</small>
+                        <div class="d-flex align-items-start gap-2">
+                            ${avatarHtml}
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                    <div class="fw-semibold text-navy text-truncate">${esc(c.sender_name)}</div>
+                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                        ${unread}
+                                        <small class="text-muted font-mono">${esc(c.last_time_label)}</small>
+                                    </div>
+                                </div>
+                                <div class="mb-1 d-flex flex-wrap align-items-center gap-1">
+                                    ${memberTag}${closedTag}
+                                    ${c.sender_phone ? `<small class="text-secondary font-mono ms-1">${esc(c.sender_phone)}</small>` : ''}
+                                </div>
+                                <div class="small text-secondary text-truncate">${typingPreview}</div>
                             </div>
                         </div>
-                        <div class="mb-1 d-flex flex-wrap align-items-center gap-1">
-                            ${memberTag}${closedTag}
-                            ${c.sender_phone ? `<small class="text-secondary font-mono ms-1">${esc(c.sender_phone)}</small>` : ''}
-                        </div>
-                        <div class="small text-secondary text-truncate">${typingPreview}</div>
                     </div>
                 `;
             }).join('');
@@ -189,6 +307,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 el.addEventListener('click', () => {
                     activeChatId = Number(el.dataset.chatId);
                     staffEditingMsgId = null;
+                    lastThreadSig = '';
+                    forceScrollBottomOnce = true;
                     loadThread(true, true);
                     loadList();
                 });
@@ -225,6 +345,10 @@ document.addEventListener('DOMContentLoaded', () => {
             currentStatus = c.status;
 
             threadTitleEl.textContent = c.sender_name;
+            if (threadHeaderAvatarEl) {
+                threadHeaderAvatarEl.innerHTML = renderAvatar(c.avatar_url, c.sender_name, 'sk-chat-avatar-inbox', 'sk-chat-avatar-inbox-guest');
+                threadHeaderAvatarEl.classList.remove('d-none');
+            }
             const infoParts = [];
             if (c.sender_phone) infoParts.push('โทร. ' + c.sender_phone);
             if (c.member_username) infoParts.push('บัญชีผู้ใช้: ' + c.member_username);
@@ -250,7 +374,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const atBottom = (threadMsgEl.scrollHeight - threadMsgEl.scrollTop - threadMsgEl.clientHeight) < 50;
+            const threadSig = (data.messages || []).map(m =>
+                `${m.id}|${m.edited_at || ''}|${m.image_url || ''}|${m.sender_avatar_url || ''}|${m.message}`
+            ).join(';;') + `::typing=${data.visitor_typing ? 1 : 0}::edit=${staffEditingMsgId || ''}`;
+
+            if (!forceRender && threadSig === lastThreadSig) {
+                return;
+            }
+            lastThreadSig = threadSig;
+
+            const prevScrollTop = threadMsgEl.scrollTop;
+            const atBottom = (threadMsgEl.scrollHeight - prevScrollTop - threadMsgEl.clientHeight) < 60;
             const typingHtml = data.visitor_typing
                 ? `<div class="sk-typing-bubble"><span class="sk-typing-dots"><span></span><span></span><span></span></span><span>${esc(c.sender_name)} กำลังพิมพ์...</span></div>`
                 : '';
@@ -260,10 +394,15 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 const msgHtml = (data.messages || []).map(m => {
                     const isStaffMsg = m.sender_role === 'staff';
-                    // มุมมองเจ้าหน้าที่: ข้อความผู้รับบริการอยู่ซ้าย (ขาวขอบทอง), คำตอบเจ้าหน้าที่อยู่ขวา (น้ำเงินเข้ม)
                     const cls = isStaffMsg ? 'sk-chat-msg-visitor' : 'sk-chat-msg-staff';
+                    const rowCls = isStaffMsg ? 'sk-chat-row sk-chat-row-right' : 'sk-chat-row sk-chat-row-left';
+                    const avatarHtml = renderAvatar(m.sender_avatar_url, m.sender_display_name, 'sk-chat-avatar', 'sk-chat-avatar-guest');
                     const who = `<div class="sk-chat-sender ${isStaffMsg ? 'text-gold' : 'text-navy'}">${esc(m.sender_display_name)}</div>`;
                     const editedTag = m.is_edited ? '<span>(แก้ไขแล้ว)</span>' : '';
+                    const imgHtml = m.image_url
+                        ? `<img src="${esc(m.image_url)}" alt="รูปภาพแนบ" class="sk-chat-msg-img mb-1 js-chat-img-zoom">`
+                        : '';
+                    const textHtml = m.message ? `<div class="sk-chat-text">${esc(m.message)}</div>` : '';
 
                     let actionsHtml = '';
                     if (m.can_edit || m.can_delete) {
@@ -279,22 +418,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (staffEditingMsgId === m.id) {
                         return `
-                            <div class="sk-chat-msg ${cls} sk-chat-inline-edit" data-msg-id="${m.id}">
-                                ${who}
-                                <textarea class="form-control form-control-sm mb-1 js-s-edit-input" rows="2" maxlength="1500">${esc(m.message)}</textarea>
-                                <div class="d-flex justify-content-end gap-1">
-                                    <button type="button" class="btn btn-sm btn-light py-0 px-2 js-s-edit-cancel" style="font-size:0.75rem;">ยกเลิก</button>
-                                    <button type="button" class="btn btn-sm btn-sk py-0 px-2 js-s-edit-save" data-id="${m.id}" style="font-size:0.75rem;">บันทึก</button>
+                            <div class="${rowCls}">
+                                ${isStaffMsg ? '' : avatarHtml}
+                                <div class="sk-chat-msg ${cls} sk-chat-inline-edit" data-msg-id="${m.id}">
+                                    ${who}
+                                    ${imgHtml}
+                                    <textarea class="form-control form-control-sm mb-1 js-s-edit-input" rows="2" maxlength="1500">${esc(m.message)}</textarea>
+                                    <div class="d-flex justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-light py-0 px-2 js-s-edit-cancel" style="font-size:0.75rem;">ยกเลิก</button>
+                                        <button type="button" class="btn btn-sm btn-sk py-0 px-2 js-s-edit-save" data-id="${m.id}" style="font-size:0.75rem;">บันทึก</button>
+                                    </div>
                                 </div>
+                                ${isStaffMsg ? avatarHtml : ''}
                             </div>
                         `;
                     }
 
-                    return `<div class="sk-chat-msg ${cls}" data-msg-id="${m.id}">${who}<div class="sk-chat-text">${esc(m.message)}</div><div class="sk-chat-meta">${editedTag}<span>${esc(m.time_label)}</span>${actionsHtml}</div></div>`;
+                    return `
+                        <div class="${rowCls}">
+                            ${isStaffMsg ? '' : avatarHtml}
+                            <div class="sk-chat-msg ${cls}" data-msg-id="${m.id}">${who}${imgHtml}${textHtml}<div class="sk-chat-meta">${editedTag}<span>${esc(m.time_label)}</span>${actionsHtml}</div></div>
+                            ${isStaffMsg ? avatarHtml : ''}
+                        </div>
+                    `;
                 }).join('');
                 threadMsgEl.innerHTML = msgHtml + typingHtml;
-                if (atBottom || markRead || forceRender) {
+                if (atBottom || forceScrollBottomOnce) {
                     threadMsgEl.scrollTop = threadMsgEl.scrollHeight;
+                    forceScrollBottomOnce = false;
+                } else {
+                    threadMsgEl.scrollTop = prevScrollTop;
                 }
 
                 threadMsgEl.querySelectorAll('.js-s-edit-msg').forEach(btn => {
@@ -367,11 +520,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.inbox-filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             document.querySelectorAll('.inbox-filter-btn').forEach(b => {
-                b.classList.remove('btn-sk', 'active');
-                b.classList.add('btn-outline-sk');
+                b.classList.remove('active');
             });
-            btn.classList.remove('btn-outline-sk');
-            btn.classList.add('btn-sk', 'active');
+            btn.classList.add('active');
             currentFilter = btn.dataset.filter;
             loadList();
         });
@@ -416,22 +567,24 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!activeChatId) return;
         const msg = replyInput.value.trim();
         replyErr.classList.add('d-none');
-        if (!msg) return;
+        if (!msg && !pendingReplyImage) return;
 
         clearTimeout(staffTypingStopTimer);
         lastStaffTypingSentAt = 0;
         replySendBtn.disabled = true;
         try {
+            const fd = new FormData();
+            fd.append('action', 'send_staff');
+            fd.append('csrf_token', csrfToken);
+            fd.append('chat_id', String(activeChatId));
+            fd.append('message', msg);
+            if (pendingReplyImage) {
+                fd.append('image', pendingReplyImage, pendingReplyImage.name || 'image.png');
+            }
             const res = await fetch(apiUrl, {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    action: 'send_staff',
-                    csrf_token: csrfToken,
-                    chat_id: activeChatId,
-                    message: msg
-                })
+                body: fd
             });
             const data = await res.json();
             if (!data.ok) {
@@ -439,6 +592,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 replyErr.classList.remove('d-none');
             } else {
                 replyInput.value = '';
+                clearPendingReplyImage();
+                forceScrollBottomOnce = true;
                 await loadThread(true, true);
                 await loadList();
             }
@@ -470,6 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = await res.json();
                 if (data.ok) {
                     staffEditingMsgId = null;
+                    lastThreadSig = '';
                     await loadThread(true, true);
                     await loadList();
                 } else {
