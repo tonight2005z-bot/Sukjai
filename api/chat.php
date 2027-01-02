@@ -29,16 +29,33 @@ function isTypingActive(?string $typingAt, int $ttlSeconds = 6): bool
     return (time() - $ts) <= $ttlSeconds;
 }
 
-function formatChatMessages(array $rows, bool $isStaffOrAdmin): array
+function formatChatMessages(PDO $pdo, array $rows, bool $isStaffOrAdmin): array
 {
     $out = [];
     foreach ($rows as $row) {
         $role = (string)($row['sender_role'] ?? 'visitor');
+        if ($role === 'staff') {
+            $avatarUrl = userAvatarUrl($pdo, [
+                'avatar_path' => $row['staff_avatar_path'] ?? null,
+                'gender' => $row['staff_gender'] ?? 'หญิง',
+            ]);
+        } else {
+            $avatarUrl = !empty($row['visitor_user_id'])
+                ? userAvatarUrl($pdo, [
+                    'avatar_path' => $row['visitor_avatar_path'] ?? null,
+                    'gender' => $row['visitor_gender'] ?? null,
+                ])
+                : null;
+        }
+        $imageUrl = resolveStoredAssetUrl($pdo, $row['image_path'] ?? null);
+
         $out[] = [
             'id' => (int)$row['id'],
             'sender_role' => $role,
             'sender_display_name' => (string)$row['sender_display_name'],
+            'sender_avatar_url' => $avatarUrl,
             'message' => (string)$row['message'],
+            'image_url' => $imageUrl,
             'is_edited' => !empty($row['edited_at']),
             'edited_at' => $row['edited_at'] ?? null,
             'time_label' => (string)$row['time_label'],
@@ -72,11 +89,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $mStmt = $pdo->prepare('
-            SELECT id, sender_role, sender_display_name, message, edited_at,
-                   DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
-            FROM support_messages
-            WHERE chat_id = ?
-            ORDER BY id ASC
+            SELECT m.id, m.sender_role, m.sender_display_name, m.message, m.image_path, m.edited_at,
+                   DATE_FORMAT(m.created_at, \'%d/%m %H:%i\') AS time_label, m.created_at,
+                   su.avatar_path AS staff_avatar_path, su.gender AS staff_gender,
+                   sc.user_id AS visitor_user_id, vu.avatar_path AS visitor_avatar_path, vu.gender AS visitor_gender
+            FROM support_messages m
+            LEFT JOIN users su ON su.id = m.staff_user_id
+            LEFT JOIN support_chats sc ON sc.id = m.chat_id
+            LEFT JOIN users vu ON vu.id = sc.user_id
+            WHERE m.chat_id = ?
+            ORDER BY m.id ASC
             LIMIT 120
         ');
         $mStmt->execute([(int)$chat['id']]);
@@ -91,7 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'status' => $chat['status'],
                 'unread_by_user' => (int)$chat['unread_by_user'],
             ],
-            'messages' => formatChatMessages($mStmt->fetchAll(), false),
+            'visitor_avatar_url' => $user ? userAvatarUrl($pdo, $user) : null,
+            'messages' => formatChatMessages($pdo, $mStmt->fetchAll(), false),
             'unread_count' => (int)$chat['unread_by_user'],
             'staff_typing' => $staffTyping,
             'staff_typing_name' => $staffTyping ? (string)($chat['staff_typing_name'] ?? 'เจ้าหน้าที่ศูนย์ฯ') : '',
@@ -109,7 +132,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $sql = "
             SELECT c.*,
                    u.username AS member_username,
+                   u.avatar_path AS member_avatar_path,
+                   u.gender AS member_gender,
                    (SELECT m.message FROM support_messages m WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+                   (SELECT m.image_path FROM support_messages m WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_image_path,
                    (SELECT m.sender_role FROM support_messages m WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_sender_role
             FROM support_chats c
             LEFT JOIN users u ON u.id = c.user_id
@@ -135,6 +161,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
             $r['user_id'] = $r['user_id'] ? (int)$r['user_id'] : null;
+            $r['avatar_url'] = $r['user_id']
+                ? userAvatarUrl($pdo, [
+                    'avatar_path' => $r['member_avatar_path'] ?? null,
+                    'gender' => $r['member_gender'] ?? null,
+                ])
+                : null;
+            $r['last_has_image'] = !empty($r['last_image_path']);
+            unset($r['member_avatar_path'], $r['member_gender'], $r['last_image_path']);
             $r['unread_by_staff'] = (int)$r['unread_by_staff'];
             $r['visitor_typing'] = isTypingActive($r['visitor_typing_at'] ?? null);
             $r['last_time_label'] = date('d/m H:i', strtotime((string)$r['last_message_at']));
@@ -159,7 +193,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $cStmt = $pdo->prepare('
-            SELECT c.*, u.username AS member_username, u.role AS member_role
+            SELECT c.*, u.username AS member_username, u.role AS member_role,
+                   u.avatar_path AS member_avatar_path, u.gender AS member_gender
             FROM support_chats c
             LEFT JOIN users u ON u.id = c.user_id
             WHERE c.id = ?
@@ -177,14 +212,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $mStmt = $pdo->prepare('
-            SELECT id, sender_role, sender_display_name, message, edited_at,
-                   DATE_FORMAT(created_at, \'%d/%m %H:%i\') AS time_label, created_at
-            FROM support_messages
-            WHERE chat_id = ?
-            ORDER BY id ASC
+            SELECT m.id, m.sender_role, m.sender_display_name, m.message, m.image_path, m.edited_at,
+                   DATE_FORMAT(m.created_at, \'%d/%m %H:%i\') AS time_label, m.created_at,
+                   su.avatar_path AS staff_avatar_path, su.gender AS staff_gender,
+                   sc.user_id AS visitor_user_id, vu.avatar_path AS visitor_avatar_path, vu.gender AS visitor_gender
+            FROM support_messages m
+            LEFT JOIN users su ON su.id = m.staff_user_id
+            LEFT JOIN support_chats sc ON sc.id = m.chat_id
+            LEFT JOIN users vu ON vu.id = sc.user_id
+            WHERE m.chat_id = ?
+            ORDER BY m.id ASC
             LIMIT 200
         ');
         $mStmt->execute([$chatId]);
+
+        $chatAvatarUrl = !empty($chat['user_id'])
+            ? userAvatarUrl($pdo, [
+                'avatar_path' => $chat['member_avatar_path'] ?? null,
+                'gender' => $chat['member_gender'] ?? null,
+            ])
+            : null;
 
         jsonOut([
             'ok' => true,
@@ -194,10 +241,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'sender_name' => $chat['sender_name'],
                 'sender_phone' => $chat['sender_phone'] ?? '',
                 'member_username' => $chat['member_username'] ?? null,
+                'avatar_url' => $chatAvatarUrl,
                 'status' => $chat['status'],
                 'unread_by_staff' => (int)$chat['unread_by_staff'],
             ],
-            'messages' => formatChatMessages($mStmt->fetchAll(), true),
+            'messages' => formatChatMessages($pdo, $mStmt->fetchAll(), true),
             'visitor_typing' => isTypingActive($chat['visitor_typing_at'] ?? null),
             'total_unread' => unreadStaffChatCount($pdo),
         ]);
@@ -225,8 +273,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'send_visitor') {
         $message = trim((string)($payload['message'] ?? ''));
-        if ($message === '') {
-            jsonOut(['ok' => false, 'message' => 'กรุณาพิมพ์ข้อความที่ต้องการสอบถาม'], 422);
+        $hasImageFile = !empty($_FILES['image']) && ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($message === '' && !$hasImageFile) {
+            jsonOut(['ok' => false, 'message' => 'กรุณาพิมพ์ข้อความหรือแนบรูปภาพที่ต้องการสอบถาม'], 422);
         }
         if (mb_strlen($message, 'UTF-8') > 1500) {
             $message = mb_substr($message, 0, 1500, 'UTF-8');
@@ -246,6 +295,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($senderName === '') {
                 jsonOut(['ok' => false, 'message' => 'กรุณาระบุชื่อ-นามสกุลผู้ติดต่อก่อนส่งข้อความ'], 422);
             }
+        }
+
+        $storedImagePath = null;
+        if ($hasImageFile) {
+            $saveImg = saveUploadedImageToDb($pdo, 'chat_img', $_FILES['image'], 3 * 1024 * 1024, ['png', 'jpg', 'jpeg', 'webp'], $userId);
+            if (empty($saveImg['ok'])) {
+                jsonOut(['ok' => false, 'message' => (string)($saveImg['error'] ?? 'ไม่สามารถบันทึกรูปภาพได้')], 422);
+            }
+            $storedImagePath = (string)$saveImg['stored_path'];
         }
 
         if (!$chat) {
@@ -272,9 +330,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $pdo->prepare('
-            INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message)
-            VALUES (?, \'visitor\', NULL, ?, ?)
-        ')->execute([$chatId, $senderName, $message]);
+            INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message, image_path)
+            VALUES (?, \'visitor\', NULL, ?, ?, ?)
+        ')->execute([$chatId, $senderName, $message, $storedImagePath]);
 
         jsonOut([
             'ok' => true,
@@ -290,8 +348,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $chatId = (int)($payload['chat_id'] ?? 0);
         $message = trim((string)($payload['message'] ?? ''));
-        if ($chatId <= 0 || $message === '') {
-            jsonOut(['ok' => false, 'message' => 'กรุณาระบุข้อความตอบกลับ'], 422);
+        $hasImageFile = !empty($_FILES['image']) && ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($chatId <= 0 || ($message === '' && !$hasImageFile)) {
+            jsonOut(['ok' => false, 'message' => 'กรุณาระบุข้อความหรือแนบรูปภาพตอบกลับ'], 422);
         }
         if (mb_strlen($message, 'UTF-8') > 1500) {
             $message = mb_substr($message, 0, 1500, 'UTF-8');
@@ -304,11 +363,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonOut(['ok' => false, 'message' => 'ไม่พบบทสนทนาที่ระบุ'], 404);
         }
 
+        $storedImagePath = null;
+        if ($hasImageFile) {
+            $saveImg = saveUploadedImageToDb($pdo, 'chat_img', $_FILES['image'], 3 * 1024 * 1024, ['png', 'jpg', 'jpeg', 'webp'], (int)$user['id']);
+            if (empty($saveImg['ok'])) {
+                jsonOut(['ok' => false, 'message' => (string)($saveImg['error'] ?? 'ไม่สามารถบันทึกรูปภาพได้')], 422);
+            }
+            $storedImagePath = (string)$saveImg['stored_path'];
+        }
+
         $staffName = (string)$user['full_name'];
         $pdo->prepare('
-            INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message)
-            VALUES (?, \'staff\', ?, ?, ?)
-        ')->execute([$chatId, (int)$user['id'], $staffName, $message]);
+            INSERT INTO support_messages (chat_id, sender_role, staff_user_id, sender_display_name, message, image_path)
+            VALUES (?, \'staff\', ?, ?, ?, ?)
+        ')->execute([$chatId, (int)$user['id'], $staffName, $message, $storedImagePath]);
 
         $pdo->prepare('
             UPDATE support_chats
@@ -322,12 +390,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ')->execute([$chatId]);
 
         if (!empty($chat['user_id'])) {
+            $notifPreview = $message !== ''
+                ? mb_substr($message, 0, 120, 'UTF-8')
+                : '[ส่งรูปภาพ]';
             createNotification(
                 $pdo,
                 (int)$chat['user_id'],
                 null,
                 'เจ้าหน้าที่ตอบกลับข้อความแชท',
-                $staffName . ': ' . mb_substr($message, 0, 120, 'UTF-8')
+                $staffName . ': ' . $notifPreview
             );
         }
 
@@ -424,6 +495,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $pdo->prepare('DELETE FROM support_messages WHERE id = ?')->execute([$msgId]);
+        if (!empty($msgRow['image_path'])) {
+            deleteStoredAsset($pdo, (string)$msgRow['image_path']);
+        }
 
         // อัปเดตสถานะอ่าน/เวลาข้อความล่าสุดให้สอดคล้องกับข้อความที่เหลือ
         $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM support_messages WHERE chat_id = ?');
@@ -458,6 +532,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $targetChatId = (int)$chat['id'];
         }
 
+        $imgStmt = $pdo->prepare('SELECT image_path FROM support_messages WHERE chat_id = ? AND image_path IS NOT NULL');
+        $imgStmt->execute([$targetChatId]);
+        foreach ($imgStmt->fetchAll(PDO::FETCH_COLUMN) as $imgPath) {
+            deleteStoredAsset($pdo, (string)$imgPath);
+        }
         $pdo->prepare('DELETE FROM support_messages WHERE chat_id = ?')->execute([$targetChatId]);
         $pdo->prepare('
             UPDATE support_chats
