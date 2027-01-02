@@ -1424,6 +1424,7 @@ function ensureSupportChatTables(PDO $pdo): void
               `staff_user_id` INT UNSIGNED DEFAULT NULL,
               `sender_display_name` VARCHAR(150) NOT NULL,
               `message` TEXT NOT NULL,
+              `image_path` VARCHAR(255) DEFAULT NULL,
               `edited_at` DATETIME DEFAULT NULL,
               `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
@@ -1442,8 +1443,11 @@ function ensureSupportChatTables(PDO $pdo): void
                 $pdo->exec($cSql);
             }
         }
+        if (!$pdo->query("SHOW COLUMNS FROM `support_messages` LIKE 'image_path'")->fetch()) {
+            $pdo->exec("ALTER TABLE `support_messages` ADD COLUMN `image_path` VARCHAR(255) DEFAULT NULL AFTER `message`");
+        }
         if (!$pdo->query("SHOW COLUMNS FROM `support_messages` LIKE 'edited_at'")->fetch()) {
-            $pdo->exec("ALTER TABLE `support_messages` ADD COLUMN `edited_at` DATETIME DEFAULT NULL AFTER `message`");
+            $pdo->exec("ALTER TABLE `support_messages` ADD COLUMN `edited_at` DATETIME DEFAULT NULL AFTER `image_path`");
         }
     } catch (Throwable $e) {
         // ข้ามหากไม่สามารถสร้างตารางได้
