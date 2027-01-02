@@ -44,7 +44,7 @@ $chatIcon3d = chatIconUrl();
 
     <div id="skChatWindow" class="sk-chat-window d-none" role="dialog" aria-label="ช่องแชทติดต่อเจ้าหน้าที่">
         <div class="sk-chat-header">
-            <div class="d-flex align-items-center gap-2 min-w-0">
+            <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
                 <?php if ($chatIcon3d): ?>
                     <img src="<?= e($chatIcon3d) ?>" alt="ไอคอนแชท" class="chat-3d-icon-header">
                 <?php else: ?>
@@ -52,7 +52,7 @@ $chatIcon3d = chatIconUrl();
                         <i class="bi bi-headset text-navy"></i>
                     </span>
                 <?php endif; ?>
-                <div class="lh-sm text-truncate">
+                <div class="lh-sm min-w-0 flex-grow-1">
                     <div class="fw-bold small text-white text-truncate">
                         <?= $chatIsStaffOrAdmin ? 'ข้อความสอบถามจากผู้รับบริการ' : 'แชทติดต่อเจ้าหน้าที่โดยตรง' ?>
                     </div>
@@ -67,7 +67,9 @@ $chatIcon3d = chatIconUrl();
                         <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ต
                     </button>
                 <?php endif; ?>
-                <button type="button" id="skChatCloseBtn" class="btn-close btn-close-white btn-sm flex-shrink-0" aria-label="ปิดหน้าต่างแชท"></button>
+                <button type="button" id="skChatCloseBtn" class="sk-chat-close-btn" aria-label="ปิดหน้าต่างแชท" title="ปิดหน้าต่างแชท">
+                    <i class="bi bi-x-lg"></i>
+                </button>
             </div>
         </div>
 
@@ -96,10 +98,22 @@ $chatIcon3d = chatIconUrl();
                     </div>
                 <?php endif; ?>
                 <div id="skChatError" class="text-danger small mb-1 d-none"></div>
-                <div class="input-group input-group-sm">
-                    <input type="text" id="skChatInput" class="form-control" placeholder="พิมพ์ข้อความสอบถามเจ้าหน้าที่..." maxlength="1000" autocomplete="off">
-                    <button type="submit" id="skChatSendBtn" class="btn btn-sk px-3" title="ส่งข้อความ">
+                <div id="skChatImagePreview" class="sk-chat-paste-preview d-none">
+                    <img id="skChatImageThumb" src="" alt="ตัวอย่างรูปภาพ" class="sk-chat-paste-thumb">
+                    <div class="small text-secondary flex-grow-1 text-truncate" id="skChatImageName">รูปภาพที่แนบ</div>
+                    <button type="button" id="skChatImageClearBtn" class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบรูปที่เลือก">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+                <div class="sk-chat-composer">
+                    <input type="file" id="skChatImageFile" accept="image/png,image/jpeg,image/webp" class="d-none">
+                    <button type="button" id="skChatAttachBtn" class="sk-chat-attach-btn" title="แนบรูปภาพ หรือกด Ctrl+V เพื่อวางรูป">
+                        <i class="bi bi-image"></i>
+                    </button>
+                    <input type="text" id="skChatInput" class="sk-chat-input-clean" placeholder="พิมพ์ข้อความ หรือวางรูป (Ctrl+V)..." maxlength="1000" autocomplete="off">
+                    <button type="submit" id="skChatSendBtn" class="sk-chat-send-pill" title="ส่งข้อความ">
                         <i class="bi bi-send-fill"></i>
+                        <span>ส่ง</span>
                     </button>
                 </div>
             </form>
@@ -121,6 +135,14 @@ $chatIcon3d = chatIconUrl();
     </div>
 </div>
 <?php endif; ?>
+
+<!-- Lightbox แสดงรูปภาพขนาดใหญ่ในแชท -->
+<div id="skChatImgLightbox" class="sk-chat-lightbox d-none" role="dialog" aria-label="ดูรูปภาพขนาดใหญ่">
+    <button type="button" id="skChatLightboxClose" class="btn btn-light btn-sm position-fixed top-0 end-0 m-3 rounded-circle shadow" style="width:36px;height:36px;" aria-label="ปิดรูปภาพ">
+        <i class="bi bi-x-lg"></i>
+    </button>
+    <img id="skChatLightboxImg" src="" alt="รูปภาพในแชท">
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -195,16 +217,25 @@ document.addEventListener('DOMContentLoaded', () => {
                     const unread = Number(c.unread_by_staff) > 0
                         ? `<span class="badge bg-danger rounded-pill">${c.unread_by_staff}</span>` : '';
                     const phone = c.sender_phone ? `<span class="text-muted ms-1">(${escapeHtml(c.sender_phone)})</span>` : '';
+                    const avHtml = c.avatar_url
+                        ? `<img src="${escapeHtml(c.avatar_url)}" alt="${escapeHtml(c.sender_name)}" class="sk-chat-avatar">`
+                        : `<span class="sk-chat-avatar-guest">${escapeHtml((String(c.sender_name || '').trim().charAt(0) || '?').toUpperCase())}</span>`;
+                    const msgPreview = c.last_message
+                        ? escapeHtml(c.last_message)
+                        : (c.last_has_image ? '<i class="bi bi-image me-1"></i>ส่งรูปภาพ' : '');
                     return `
-                        <a href="${staffInboxUrl}?chat_id=${c.id}" class="text-decoration-none bg-white border rounded-3 p-2 mb-1 d-block shadow-sm">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="fw-semibold text-navy small text-truncate">${escapeHtml(c.sender_name)}${phone}</span>
-                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                    ${unread}
-                                    <small class="text-muted font-mono" style="font-size:0.7rem;">${escapeHtml(c.last_time_label)}</small>
+                        <a href="${staffInboxUrl}?chat_id=${c.id}" class="sk-inbox-item text-decoration-none bg-white border rounded-3 p-2 mb-1 d-flex align-items-start gap-2 shadow-sm">
+                            ${avHtml}
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="d-flex justify-content-between align-items-center mb-1 gap-1">
+                                    <span class="fw-semibold text-navy small text-truncate">${escapeHtml(c.sender_name)}${phone}</span>
+                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                        ${unread}
+                                        <small class="text-muted font-mono" style="font-size:0.7rem;">${escapeHtml(c.last_time_label)}</small>
+                                    </div>
                                 </div>
+                                <div class="small text-secondary text-truncate">${msgPreview}</div>
                             </div>
-                            <div class="small text-secondary text-truncate">${escapeHtml(c.last_message || '')}</div>
                         </a>
                     `;
                 }).join('');
@@ -214,7 +245,19 @@ document.addEventListener('DOMContentLoaded', () => {
         let visitorEditingId = null;
         let lastTypingSentAt = 0;
         let typingStopTimer = null;
+        let lastVisitorThreadSig = '';
+        let visitorForceScrollBottom = false;
+        let pendingVisitorImage = null;
+        let pendingVisitorObjUrl = null;
         const defaultSubTitle = <?= json_encode(($siteSettings['app_name'] ?? 'สุขใจใกล้บ้าน') . ' • ตอบกลับโดยเจ้าหน้าที่ศูนย์ฯ') ?>;
+
+        function renderMsgAvatar(url, name) {
+            if (url) {
+                return `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="sk-chat-avatar">`;
+            }
+            const ch = (String(name || '').trim().charAt(0) || '?').toUpperCase();
+            return `<span class="sk-chat-avatar-guest">${escapeHtml(ch)}</span>`;
+        }
 
         async function sendVisitorTyping(isTyping) {
             if (isStaff) return;
@@ -266,13 +309,30 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
+                const vSig = (data.messages || []).map(m =>
+                    `${m.id}|${m.edited_at || ''}|${m.image_url || ''}|${m.sender_avatar_url || ''}|${m.message}`
+                ).join(';;') + `::typing=${data.staff_typing ? 1 : 0}::edit=${visitorEditingId || ''}`;
+
+                if (!forceRender && vSig === lastVisitorThreadSig) {
+                    return;
+                }
+                lastVisitorThreadSig = vSig;
+
                 const welcome = `<div class="sk-chat-msg sk-chat-msg-staff"><div class="sk-chat-sender text-navy"><i class="bi bi-hospital me-1 text-gold"></i>เจ้าหน้าที่ศูนย์ฟื้นฟูสุขภาพ</div><div class="sk-chat-text">สวัสดีครับ/ค่ะ ยินดีให้บริการสอบถามข้อมูลการจองคิว ตารางบริการ หรือคำแนะนำก่อนเข้ารับบริการ พิมพ์ข้อความส่งถึงเจ้าหน้าที่ได้เลยครับ/ค่ะ</div></div>`;
                 const items = (data.messages || []).map(m => {
-                    const cls = m.sender_role === 'visitor' ? 'sk-chat-msg-visitor' : 'sk-chat-msg-staff';
+                    const isVisitorMsg = m.sender_role === 'visitor';
+                    const cls = isVisitorMsg ? 'sk-chat-msg-visitor' : 'sk-chat-msg-staff';
+                    const rowCls = isVisitorMsg ? 'sk-chat-row sk-chat-row-right' : 'sk-chat-row sk-chat-row-left';
+                    const avatarHtml = renderMsgAvatar(m.sender_avatar_url, m.sender_display_name);
                     const who = m.sender_role === 'staff'
                         ? `<div class="sk-chat-sender text-navy"><i class="bi bi-person-badge me-1 text-gold"></i>${escapeHtml(m.sender_display_name)}</div>`
                         : '';
                     const editedTag = m.is_edited ? '<span>(แก้ไขแล้ว)</span>' : '';
+                    const imgHtml = m.image_url
+                        ? `<img src="${escapeHtml(m.image_url)}" alt="รูปภาพแนบ" class="sk-chat-msg-img mb-1 js-chat-img-zoom">`
+                        : '';
+                    const textHtml = m.message ? `<div class="sk-chat-text">${escapeHtml(m.message)}</div>` : '';
+
                     let actionsHtml = '';
                     if (m.can_edit || m.can_delete) {
                         actionsHtml = `<span class="sk-chat-msg-actions">`;
@@ -287,28 +347,43 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (visitorEditingId === m.id) {
                         return `
-                            <div class="sk-chat-msg ${cls} sk-chat-inline-edit" data-msg-id="${m.id}">
-                                ${who}
-                                <textarea class="form-control form-control-sm mb-1 js-v-edit-input" rows="2" maxlength="1500">${escapeHtml(m.message)}</textarea>
-                                <div class="d-flex justify-content-end gap-1">
-                                    <button type="button" class="btn btn-sm btn-light py-0 px-2 js-v-edit-cancel" style="font-size:0.72rem;">ยกเลิก</button>
-                                    <button type="button" class="btn btn-sm btn-sk py-0 px-2 js-v-edit-save" data-id="${m.id}" style="font-size:0.72rem;">บันทึก</button>
+                            <div class="${rowCls}">
+                                ${isVisitorMsg ? '' : avatarHtml}
+                                <div class="sk-chat-msg ${cls} sk-chat-inline-edit" data-msg-id="${m.id}">
+                                    ${who}
+                                    ${imgHtml}
+                                    <textarea class="form-control form-control-sm mb-1 js-v-edit-input" rows="2" maxlength="1500">${escapeHtml(m.message)}</textarea>
+                                    <div class="d-flex justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-light py-0 px-2 js-v-edit-cancel" style="font-size:0.72rem;">ยกเลิก</button>
+                                        <button type="button" class="btn btn-sm btn-sk py-0 px-2 js-v-edit-save" data-id="${m.id}" style="font-size:0.72rem;">บันทึก</button>
+                                    </div>
                                 </div>
+                                ${isVisitorMsg ? avatarHtml : ''}
                             </div>
                         `;
                     }
 
-                    return `<div class="sk-chat-msg ${cls}" data-msg-id="${m.id}" data-raw="${escapeHtml(m.message)}">${who}<div class="sk-chat-text">${escapeHtml(m.message)}</div><div class="sk-chat-meta">${editedTag}<span>${escapeHtml(m.time_label)}</span>${actionsHtml}</div></div>`;
+                    return `
+                        <div class="${rowCls}">
+                            ${isVisitorMsg ? '' : avatarHtml}
+                            <div class="sk-chat-msg ${cls}" data-msg-id="${m.id}" data-raw="${escapeHtml(m.message)}">${who}${imgHtml}${textHtml}<div class="sk-chat-meta">${editedTag}<span>${escapeHtml(m.time_label)}</span>${actionsHtml}</div></div>
+                            ${isVisitorMsg ? avatarHtml : ''}
+                        </div>
+                    `;
                 }).join('');
 
                 const typingHtml = data.staff_typing
                     ? `<div class="sk-typing-bubble"><span class="sk-typing-dots"><span></span><span></span><span></span></span><span>${escapeHtml(data.staff_typing_name || 'เจ้าหน้าที่')} กำลังพิมพ์...</span></div>`
                     : '';
 
-                const atBottom = (msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight) < 40;
+                const prevScrollTop = msgBox.scrollTop;
+                const atBottom = (msgBox.scrollHeight - prevScrollTop - msgBox.clientHeight) < 50;
                 msgBox.innerHTML = welcome + items + typingHtml;
-                if (atBottom || markRead || forceRender) {
+                if (atBottom || visitorForceScrollBottom) {
                     msgBox.scrollTop = msgBox.scrollHeight;
+                    visitorForceScrollBottom = false;
+                } else {
+                    msgBox.scrollTop = prevScrollTop;
                 }
 
                 // ผูกปุ่มแก้ไข/ลบข้อความ
@@ -384,7 +459,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (isStaff) {
                     loadStaffPreview();
                 } else {
-                    loadVisitorMessages(true);
+                    visitorForceScrollBottom = true;
+                    lastVisitorThreadSig = '';
+                    loadVisitorMessages(true, true);
                     document.getElementById('skChatInput')?.focus();
                 }
             }
@@ -422,7 +499,72 @@ document.addEventListener('DOMContentLoaded', () => {
         const form = document.getElementById('skChatForm');
         if (form) {
             const chatInputEl = document.getElementById('skChatInput');
+            const errEl = document.getElementById('skChatError');
+            const attachBtn = document.getElementById('skChatAttachBtn');
+            const fileInputEl = document.getElementById('skChatImageFile');
+            const previewWrap = document.getElementById('skChatImagePreview');
+            const previewThumb = document.getElementById('skChatImageThumb');
+            const previewName = document.getElementById('skChatImageName');
+            const clearImgBtn = document.getElementById('skChatImageClearBtn');
+
+            function setPendingVisitorImage(file) {
+                if (!file) return;
+                const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+                if (!allowed.includes(file.type)) {
+                    errEl.textContent = 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG, JPEG หรือ WEBP เท่านั้น';
+                    errEl.classList.remove('d-none');
+                    return;
+                }
+                if (file.size > 3 * 1024 * 1024) {
+                    errEl.textContent = 'ขนาดรูปภาพต้องไม่เกิน 3 MB';
+                    errEl.classList.remove('d-none');
+                    return;
+                }
+                errEl.classList.add('d-none');
+                if (pendingVisitorObjUrl) URL.revokeObjectURL(pendingVisitorObjUrl);
+                pendingVisitorImage = file;
+                pendingVisitorObjUrl = URL.createObjectURL(file);
+                previewThumb.src = pendingVisitorObjUrl;
+                previewName.textContent = file.name || 'รูปภาพจากคลิปบอร์ด';
+                previewWrap?.classList.remove('d-none');
+            }
+
+            function clearPendingVisitorImage() {
+                pendingVisitorImage = null;
+                if (pendingVisitorObjUrl) {
+                    URL.revokeObjectURL(pendingVisitorObjUrl);
+                    pendingVisitorObjUrl = null;
+                }
+                if (fileInputEl) fileInputEl.value = '';
+                if (previewThumb) previewThumb.src = '';
+                previewWrap?.classList.add('d-none');
+            }
+
+            attachBtn?.addEventListener('click', () => fileInputEl?.click());
+            fileInputEl?.addEventListener('change', () => {
+                if (fileInputEl.files && fileInputEl.files[0]) {
+                    setPendingVisitorImage(fileInputEl.files[0]);
+                }
+            });
+            clearImgBtn?.addEventListener('click', clearPendingVisitorImage);
+
             if (chatInputEl) {
+                chatInputEl.addEventListener('paste', (ev) => {
+                    const items = ev.clipboardData?.items;
+                    if (!items) return;
+                    for (const item of items) {
+                        if (item.type && item.type.startsWith('image/')) {
+                            const file = item.getAsFile();
+                            if (file) {
+                                ev.preventDefault();
+                                const ext = item.type === 'image/jpeg' ? 'jpg' : (item.type === 'image/webp' ? 'webp' : 'png');
+                                const namedFile = new File([file], `pasted_${Date.now()}.${ext}`, { type: item.type });
+                                setPendingVisitorImage(namedFile);
+                            }
+                            break;
+                        }
+                    }
+                });
                 chatInputEl.addEventListener('input', () => {
                     const now = Date.now();
                     if (chatInputEl.value.trim() !== '') {
@@ -446,7 +588,6 @@ document.addEventListener('DOMContentLoaded', () => {
             form.addEventListener('submit', async (ev) => {
                 ev.preventDefault();
                 const inputEl = document.getElementById('skChatInput');
-                const errEl = document.getElementById('skChatError');
                 const sendBtn = document.getElementById('skChatSendBtn');
                 const guestNameEl = document.getElementById('skChatGuestName');
                 const guestPhoneEl = document.getElementById('skChatGuestPhone');
@@ -462,7 +603,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     guestNameEl.focus();
                     return;
                 }
-                if (!msg) {
+                if (!msg && !pendingVisitorImage) {
                     inputEl?.focus();
                     return;
                 }
@@ -471,17 +612,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 lastTypingSentAt = 0;
                 sendBtn.disabled = true;
                 try {
+                    const fd = new FormData();
+                    fd.append('action', 'send_visitor');
+                    fd.append('csrf_token', csrfToken);
+                    fd.append('sender_name', senderName);
+                    fd.append('sender_phone', senderPhone);
+                    fd.append('message', msg);
+                    if (pendingVisitorImage) {
+                        fd.append('image', pendingVisitorImage, pendingVisitorImage.name || 'image.png');
+                    }
                     const res = await fetch(apiUrl, {
                         method: 'POST',
                         credentials: 'same-origin',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            action: 'send_visitor',
-                            csrf_token: csrfToken,
-                            sender_name: senderName,
-                            sender_phone: senderPhone,
-                            message: msg
-                        })
+                        body: fd
                     });
                     const data = await res.json();
                     if (!data.ok) {
@@ -489,6 +632,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         errEl.classList.remove('d-none');
                     } else {
                         inputEl.value = '';
+                        clearPendingVisitorImage();
+                        visitorForceScrollBottom = true;
                         await loadVisitorMessages(true, true);
                     }
                 } catch (e) {
@@ -754,6 +899,32 @@ document.addEventListener('DOMContentLoaded', () => {
         setInterval(pollUserAlerts, 6000);
     })();
     <?php endif; ?>
+
+    const chatLightbox = document.getElementById('skChatImgLightbox');
+    const chatLightboxImg = document.getElementById('skChatLightboxImg');
+    const chatLightboxClose = document.getElementById('skChatLightboxClose');
+    if (chatLightbox && chatLightboxImg) {
+        document.addEventListener('click', (ev) => {
+            const imgEl = ev.target.closest?.('.js-chat-img-zoom');
+            if (imgEl && imgEl.getAttribute('src')) {
+                chatLightboxImg.src = imgEl.getAttribute('src');
+                chatLightbox.classList.remove('d-none');
+            }
+        });
+        const closeLb = () => {
+            chatLightbox.classList.add('d-none');
+            chatLightboxImg.src = '';
+        };
+        chatLightboxClose?.addEventListener('click', closeLb);
+        chatLightbox.addEventListener('click', (ev) => {
+            if (ev.target === chatLightbox) closeLb();
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !chatLightbox.classList.contains('d-none')) {
+                closeLb();
+            }
+        });
+    }
 });
 
 if ('serviceWorker' in navigator) {
